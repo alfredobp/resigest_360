@@ -3,10 +3,8 @@ const mockSetVapidDetails = jest.fn();
 
 jest.mock('web-push', () => ({
   __esModule: true,
-  default: {
-    setVapidDetails: (...args: unknown[]) => mockSetVapidDetails(...args),
-    sendNotification: (...args: unknown[]) => mockSendNotification(...args),
-  },
+  setVapidDetails: (...args: unknown[]) => mockSetVapidDetails(...args),
+  sendNotification: (...args: unknown[]) => mockSendNotification(...args),
 }));
 
 const mockFrom = jest.fn();
