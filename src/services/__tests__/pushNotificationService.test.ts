@@ -111,8 +111,37 @@ describe('pushNotificationService', () => {
       matricula: '1234ABC',
     });
 
-    expect(res).toEqual({ sent: 1, failed: 1 });
+    expect(res).toEqual({ sent: 1, failed: 1, lastError: 'HTTP 410' });
     expect(deleteChain.eq).toHaveBeenCalledWith('id', 101);
+  });
+
+  it('captures error message when sendNotification throws an Error instance', async () => {
+    const drvChain = {
+      select: jest.fn().mockReturnThis(),
+      eq: jest.fn(),
+    };
+    drvChain.eq
+      .mockReturnValueOnce(drvChain)
+      .mockResolvedValueOnce({ data: [{ id: 10, dni: '12345678A' }] });
+
+    const subsChain = {
+      select: jest.fn().mockReturnThis(),
+      eq: jest.fn().mockResolvedValueOnce({
+        data: [{ id: 100, endpoint: 'https://push/1', p256dh: 'p1', auth: 'a1' }],
+      }),
+    };
+
+    mockFrom.mockReturnValueOnce(drvChain).mockReturnValueOnce(subsChain);
+    mockSendNotification.mockRejectedValueOnce(new Error('VapidPkHashMismatch'));
+
+    const res = await pushNotificationService.sendDecaAssignedNotification({
+      userId: 'u1',
+      conductorDni: '12345678A',
+      numeroDeca: 'DECA-2026-00002',
+      token: 'dca_xyz',
+    });
+
+    expect(res).toEqual({ sent: 0, failed: 1, lastError: 'VapidPkHashMismatch' });
   });
 });
 

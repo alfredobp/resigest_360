@@ -16,6 +16,7 @@ export interface PushSendSummary {
   sent: number;
   failed: number;
   skippedReason?: string;
+  lastError?: string;
 }
 
 function getServiceSupabase() {
@@ -115,16 +116,17 @@ export const pushNotificationService = {
 
     let sent = 0;
     let failed = 0;
+    let lastError: string | undefined;
 
     for (const sub of subscriptions) {
       try {
-          await sendNotification(
-            {
-              endpoint: sub.endpoint,
-              keys: { p256dh: sub.p256dh, auth: sub.auth },
-            },
-            payload
-          );
+        await sendNotification(
+          {
+            endpoint: sub.endpoint,
+            keys: { p256dh: sub.p256dh, auth: sub.auth },
+          },
+          payload
+        );
         sent += 1;
       } catch (err: unknown) {
         failed += 1;
@@ -132,13 +134,23 @@ export const pushNotificationService = {
           typeof err === 'object' && err !== null && 'statusCode' in err
             ? Number((err as { statusCode?: number }).statusCode)
             : 0;
+        const errBody =
+          typeof err === 'object' && err !== null && 'body' in err
+            ? String((err as { body?: unknown }).body || '')
+            : err instanceof Error
+              ? err.message
+              : '';
+        lastError = [statusCode ? `HTTP ${statusCode}` : '', errBody.trim()]
+          .filter(Boolean)
+          .join(' · ')
+          .slice(0, 180);
         if (statusCode === 404 || statusCode === 410) {
           await supabase.from('push_subscriptions').delete().eq('id', sub.id);
         }
       }
     }
 
-    return { sent, failed };
+    return { sent, failed, ...(lastError ? { lastError } : {}) };
   },
 };
 

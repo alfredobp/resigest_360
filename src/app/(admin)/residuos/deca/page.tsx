@@ -475,6 +475,7 @@ export default function DecaManagementPage() {
         sent?: number;
         failed?: number;
         skippedReason?: string;
+        lastError?: string;
         error?: string;
       };
       if (!res.ok) {
@@ -488,7 +489,11 @@ export default function DecaManagementPage() {
       } else if (json.skippedReason === 'DRIVER_NOT_FOUND') {
         toast.info(`No hay conductor activo con DNI ${doc.conductor_dni || ''}.`);
       } else if ((json.failed ?? 0) > 0) {
-        toast.error('Error al entregar el Push (revisa claves VAPID o suscripción).');
+        toast.error(
+          json.lastError
+            ? `Error al entregar el Push (${json.lastError}).`
+            : 'Error al entregar el Push (revisa claves VAPID o suscripción).'
+        );
       } else {
         toast.info('El conductor aún no tiene avisos Push activos en su PWA.');
       }
