@@ -36,9 +36,9 @@ function normalizeDni(dni?: string | null): string {
 }
 
 function configureVapid(): boolean {
-  const publicKey = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY;
-  const privateKey = process.env.VAPID_PRIVATE_KEY;
-  const subject = process.env.VAPID_SUBJECT || 'mailto:soporte@resigest360.com';
+  const publicKey = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY?.trim();
+  const privateKey = process.env.VAPID_PRIVATE_KEY?.trim();
+  const subject = (process.env.VAPID_SUBJECT || 'mailto:soporte@resigest360.com').trim();
 
   if (!publicKey || !privateKey) {
     return false;

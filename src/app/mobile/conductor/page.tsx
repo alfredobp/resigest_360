@@ -190,7 +190,8 @@ export default function DriverPortalPwaPage() {
         return;
       }
 
-      const vapidKey = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY;
+      const rawVapidKey = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY;
+      const vapidKey = rawVapidKey?.trim();
       if (!vapidKey) {
         setPushMsg('Falta configurar NEXT_PUBLIC_VAPID_PUBLIC_KEY en el servidor.');
         return;
@@ -203,10 +204,27 @@ export default function DriverPortalPwaPage() {
       }
 
       const appServerKey = urlBase64ToUint8Array(vapidKey);
-      const subscription = await reg.pushManager.subscribe({
-        userVisibleOnly: true,
-        applicationServerKey: appServerKey.buffer as ArrayBuffer,
-      });
+      let subscription: PushSubscription;
+      try {
+        subscription = await reg.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: appServerKey.buffer as ArrayBuffer,
+        });
+      } catch (subErr: unknown) {
+        // Si había una suscripción previa con otra clave VAPID, la limpiamos y reintentamos
+        if (subErr instanceof Error && subErr.name === 'InvalidStateError') {
+          const stale = await reg.pushManager.getSubscription();
+          if (stale) {
+            await stale.unsubscribe();
+          }
+          subscription = await reg.pushManager.subscribe({
+            userVisibleOnly: true,
+            applicationServerKey: appServerKey.buffer as ArrayBuffer,
+          });
+        } else {
+          throw subErr;
+        }
+      }
 
       const subJson = subscription.toJSON();
       const res = await fetch('/api/push/subscribe', {
@@ -216,14 +234,16 @@ export default function DriverPortalPwaPage() {
       });
 
       if (!res.ok) {
-        setPushMsg('No se pudo guardar la suscripción.');
+        const errJson = (await res.json().catch(() => ({}))) as { error?: string };
+        setPushMsg(errJson.error || `No se pudo guardar la suscripción (${res.status}).`);
         return;
       }
 
       setPushSubscribed(true);
       setPushMsg('¡Avisos activados! Recibirás notificaciones al asignarte un DeCA.');
-    } catch {
-      setPushMsg('Error al configurar notificaciones Push.');
+    } catch (err: unknown) {
+      const detail = err instanceof Error ? err.message : String(err);
+      setPushMsg(`Error al configurar notificaciones Push: ${detail}`);
     }
   };
 
