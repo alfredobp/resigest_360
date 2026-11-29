@@ -307,7 +307,7 @@ export default function OperacionesComercialesPage() {
   }
 
   return (
-    <div className="space-y-6">
+    <div data-tour="operaciones-header" className="space-y-6">
       <PageHeader
         title="Operaciones Comerciales"
         badge={

@@ -201,7 +201,7 @@ export default function ExecutiveDashboardPage() {
     return (
       <div className="space-y-6 pb-12">
         {/* Cabecera Ejecutiva Adaptada */}
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div data-tour="dashboard-header" className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div>
             <div className="flex items-center gap-3 flex-wrap">
               <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
@@ -217,7 +217,7 @@ export default function ExecutiveDashboardPage() {
           </div>
 
           {/* Jerarquía limpia de Acciones Rápidas: máximo 1 CTA primario + 1 secundario */}
-          <div className="flex flex-wrap items-center gap-2">
+          <div data-tour="dashboard-quick-actions" className="flex flex-wrap items-center gap-2">
             {effectiveProfile === 'transportista' ? (
               <>
                 <Button

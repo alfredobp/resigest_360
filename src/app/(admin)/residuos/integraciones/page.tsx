@@ -142,7 +142,7 @@ export default function IntegracionesAuditoriaPage() {
         {/* TARJETAS KPI DE GOBIERNO E INTEGRACIONES */}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
           {/* KPI 1: SIRA Telematics */}
-          <div className="p-5 rounded-2xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 shadow-sm flex items-center justify-between">
+          <div data-tour="integraciones-sira" className="p-5 rounded-2xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 shadow-sm flex items-center justify-between">
             <div className="space-y-1">
               <span className="text-xs font-bold uppercase tracking-wider text-muted">Transmisiones e-SIR / SIRA (E3L)</span>
               <p className="text-2xl font-bold font-mono text-slate-900 dark:text-white">

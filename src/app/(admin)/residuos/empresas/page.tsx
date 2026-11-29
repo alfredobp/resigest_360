@@ -307,7 +307,7 @@ function EmpresasContent() {
 
   return (
     <>
-      <div className="max-w-6xl mx-auto space-y-5">
+      <div data-tour="empresas-header" className="max-w-6xl mx-auto space-y-5">
         <PageBreadCrumb
           pageTitle="Empresas y Contactos"
           title="Directorio de Empresas y Contactos"

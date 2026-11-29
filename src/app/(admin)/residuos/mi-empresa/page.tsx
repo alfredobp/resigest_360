@@ -728,7 +728,7 @@ export default function MiEmpresaPage() {
                   </div>
 
                   {/* Selector de Tipo de Empresa sin iconos */}
-                  <div className="pt-4 border-t border-slate-100 dark:border-slate-800">
+                  <div data-tour="mi-empresa-tipo" className="pt-4 border-t border-slate-100 dark:border-slate-800">
                     <label className="block text-sm font-medium mb-2.5">
                       Tipo de Empresa <span className="text-red-500">*</span>
                     </label>
@@ -1051,7 +1051,7 @@ export default function MiEmpresaPage() {
               PESTAÑA 3: INTEGRACIONES e-SIR / SIRA & HOLDED
           ========================================================= */}
           {activeTab === 'integraciones' && (
-            <div className="space-y-6">
+            <div data-tour="mi-empresa-sira" className="space-y-6">
               {/* Configuración Telemática e-SIR / SIRA */}
               <ComponentCard title="Integración Telemática e-SIR / SIRA (Protocolo E3L)">
                 <div className="space-y-4">

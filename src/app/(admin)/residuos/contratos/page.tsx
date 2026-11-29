@@ -384,7 +384,7 @@ export default function ContratosPage() {
 
   return (
     <>
-      <div className="max-w-6xl mx-auto space-y-5">
+      <div data-tour="contratos-header" className="max-w-6xl mx-auto space-y-5">
         <PageBreadCrumb
           pageTitle="Contratos de Residuos"
           title="Contratos de Gestión de Residuos"

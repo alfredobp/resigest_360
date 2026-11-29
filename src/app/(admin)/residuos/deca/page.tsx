@@ -718,7 +718,7 @@ export default function DecaManagementPage() {
   }
 
   return (
-    <div className="space-y-6">
+    <div data-tour="deca-header" className="space-y-6">
       <PageHeader
         title="Documento Electrónico de Control (DeCA)"
         breadcrumbTitle="Documentos de Control (DeCA)"

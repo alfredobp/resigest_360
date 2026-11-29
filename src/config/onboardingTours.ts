@@ -24,26 +24,26 @@ export const ONBOARDING_ROLE_OPTIONS: RoleOptionMeta[] = [
   {
     role: 'transportista',
     label: 'Transportista',
-    description: 'Gestión de flota, vehículos, control DeCA en tránsito, DIs y envíos SIRA.',
+    description: 'Gestión de flota, vehículos, control DeCA en tránsito, DIs y envíos e-SIR / SIRA.',
     isPilot: true,
   },
   {
     role: 'productor',
     label: 'Productor de Residuos',
-    description: 'Perfil de empresa, contratos, DIs/NT, SIRA y Archivo Cronológico.',
+    description: 'Perfil de empresa, contratos, DIs/NT, e-SIR / SIRA y Archivo Cronológico.',
     isPilot: true,
   },
   {
     role: 'negociante',
     label: 'Negociante / Intermediario',
-    description: 'Operaciones comerciales, directorio, márgenes, contratos, DIs/NT y SIRA.',
+    description: 'Operaciones comerciales, directorio, márgenes, contratos, DIs/NT y e-SIR / SIRA.',
     isPilot: true,
   },
   // TODO: Completar experiencia y pasos específicos de piloto para Gestor, Agente, Cliente y Proveedor.
   {
     role: 'gestor',
     label: 'Gestor de Residuos',
-    description: 'Planta de tratamiento, SIRA, memorias anuales y control documental (tour base).',
+    description: 'Planta de tratamiento, e-SIR / SIRA, memorias anuales y control documental (tour base).',
     isPilot: false,
   },
   {
@@ -85,9 +85,9 @@ const SHARED_COMPANY_PROFILE_STEPS: OnboardingTourStep[] = [
     route: '/residuos/mi-empresa',
     element: '[data-tour="mi-empresa-sira"]',
     popover: {
-      title: 'Conexión SIRA (Junta de Andalucía)',
+      title: 'Conexión telemática e-SIR / SIRA',
       description:
-        'SIRA es la plataforma oficial de la Junta de Andalucía. Activa aquí tus credenciales Web Service (Usuario y Contraseña WS) para enviar Documentos de Identificación (DI) firmados mediante protocolo cifrado E3L.',
+      'Configura la conexión con la plataforma oficial de tu comunidad autónoma (e-SIR del MITECO o SIRA en Andalucía). Activa aquí tus credenciales Web Service (Usuario y Contraseña WS) para enviar Documentos de Identificación (DI) firmados mediante protocolo cifrado E3L.',
       side: 'top',
       align: 'start',
     },
@@ -112,9 +112,9 @@ const SHARED_DI_NT_STEPS: OnboardingTourStep[] = [
     route: '/residuos/documentos-identificacion/nuevo',
     element: '[data-tour="di-nuevo-perspectiva"]',
     popover: {
-      title: 'Crear un nuevo DI (RD 553/2020)',
+      title: 'Crear un nuevo Documento de Identificación (DI)',
       description:
-        'Al entrar en un nuevo DI, elige primero si lo emites como Productor/Poseedor o como Gestor Receptor para autorrellenar los datos de tu empresa.',
+      'Al entrar en un nuevo Documento de Identificación, elige primero si lo emites como Productor/Poseedor o como Gestor Receptor para autorrellenar los datos de tu empresa.',
       side: 'bottom',
       align: 'start',
     },
@@ -136,9 +136,9 @@ const SHARED_DI_NT_STEPS: OnboardingTourStep[] = [
     route: '/residuos/documentos-identificacion/nuevo',
     element: '[data-tour="di-nuevo-sira-transportista"]',
     popover: {
-      title: 'Campos obligatorios para envío a SIRA',
+      title: 'Campos obligatorios para envío telemático',
       description:
-        'Los datos del transportista (NIMA, matrícula y dirección) son validados automáticamente antes de transmitir el DI a SIRA sin rechazos.',
+      'Los datos del transportista (NIMA, matrícula y dirección) son validados automáticamente antes de transmitir el DI a e-SIR o SIRA sin rechazos.',
       side: 'top',
       align: 'start',
     },
@@ -148,9 +148,9 @@ const SHARED_DI_NT_STEPS: OnboardingTourStep[] = [
     route: '/residuos/integraciones',
     element: '[data-tour="integraciones-sira"]',
     popover: {
-      title: 'Monitorización y reintentos SIRA / E3L',
+      title: 'Monitorización y reintentos e-SIR / SIRA (E3L)',
       description:
-        'En Integraciones y Auditoría puedes revisar la tasa de éxito de tus envíos telemáticos a SIRA, inspeccionar el XML E3L y reintentar envíos si fuera necesario.',
+      'En Integraciones y Auditoría puedes revisar la tasa de éxito de tus envíos telemáticos a e-SIR / SIRA, inspeccionar el XML E3L y reintentar envíos si fuera necesario.',
       side: 'bottom',
       align: 'start',
     },
@@ -212,7 +212,7 @@ export const ONBOARDING_TOURS: Record<CompanyRole, OnboardingTourStep[]> = {
       popover: {
         title: 'Tus módulos principales',
         description:
-          'En el menú lateral tienes acceso directo a Mi Empresa, Transportistas, Control DeCA, Documentos de Identificación e Integraciones SIRA.',
+        'En el menú lateral tienes acceso directo a Mi Empresa, Mi Flota, Control DeCA, Documentos de Identificación e Integraciones e-SIR / SIRA.',
         side: 'right',
         align: 'start',
       },
@@ -225,7 +225,7 @@ export const ONBOARDING_TOURS: Record<CompanyRole, OnboardingTourStep[]> = {
       popover: {
         title: 'Mi Flota y Conductores',
         description:
-        'Da de alta vehículos propios (tractoras, remolques, cisternas), conductores y controla vencimientos de ITV, Seguro y ADR.',
+          'Da de alta vehículos propios (tractoras, remolques, cisternas), conductores y controla vencimientos de ITV, Seguro y ADR.',
         side: 'bottom',
         align: 'start',
       },
@@ -266,7 +266,7 @@ export const ONBOARDING_TOURS: Record<CompanyRole, OnboardingTourStep[]> = {
       popover: {
         title: 'Bienvenido al modo Productor',
         description:
-          'Controla tus retiradas de residuos, contratos próximos a vencer y el cumplimiento de la Ley 7/2022.',
+        'Controla tus retiradas de residuos, contratos próximos a vencer y el cumplimiento de la normativa vigente.',
         side: 'bottom',
         align: 'start',
       },

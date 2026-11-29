@@ -1108,6 +1108,7 @@ function NuevoDocumentoIdentificacionContent() {
 
           <form onSubmit={handleSubmit} className="space-y-6" noValidate>
               {/* Modalidad de Expedición (A7-03: soporte Operador Negociante/Agente con origen de tercero) */ }
+            <div data-tour="di-nuevo-perspectiva">
             {myCompany?.tipo_empresa === 'gestor' ||
               myCompany?.roles?.includes('gestor') ||
               myCompany?.tipo_empresa === 'negociante' ||
@@ -1208,8 +1209,10 @@ function NuevoDocumentoIdentificacionContent() {
                 </span>
               </div>
             )}
+            </div>
 
             {/* Datos del Documento */}
+            <div data-tour="di-nuevo-datos">
             <ComponentCard title="Datos del Documento">
               <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                 <div>
@@ -1497,6 +1500,7 @@ function NuevoDocumentoIdentificacionContent() {
                 </div>
               </div>
             </ComponentCard>
+            </div>
 
             {/* Productor / Origen */}
             <ComponentCard title="Productor / Origen">
@@ -1922,7 +1926,7 @@ function NuevoDocumentoIdentificacionContent() {
                 </div>
 
                 {/* Datos adicionales de dirección requeridos por SIRA */}
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mt-6 bg-muted/10 p-4 border rounded-md">
+                <div data-tour="di-nuevo-sira-transportista" className="grid grid-cols-1 md:grid-cols-2 gap-4 mt-6 bg-muted/10 p-4 border rounded-md">
                   <div className="md:col-span-2 flex items-center gap-2 mb-2">
                     <span className="text-xs font-bold uppercase text-primary/80 tracking-wider">Datos para SIRA (Requeridos)</span>
                     <div className="h-px flex-1 bg-border" />

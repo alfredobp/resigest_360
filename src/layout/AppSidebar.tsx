@@ -553,7 +553,7 @@ const AppSidebar: React.FC = () => {
         </Link>
       </div>
       <div className="flex flex-col overflow-y-auto duration-200 ease-linear no-scrollbar">
-        <nav className="mb-6">
+        <nav data-tour="sidebar-nav" className="mb-6">
           <div className="flex flex-col gap-3">
             {isAdmin && (
               <div className={isAdminControlOnlyMode ? "" : "pb-3 border-b border-slate-100 dark:border-slate-800/80"}>

@@ -599,7 +599,7 @@ export default function DocumentosIdentificacionPage() {
 
   return (
     <>
-      <div className="space-y-5">
+      <div data-tour="di-header" className="space-y-5">
         <PageBreadCrumb
           pageTitle="Documentos de Identificación"
           title="Documentos de Identificación (DI)"

@@ -472,7 +472,7 @@ function FlotaHubContent() {
 
   return (
     <>
-      <div className="max-w-6xl mx-auto space-y-5 pb-12">
+      <div data-tour="flota-header" className="max-w-6xl mx-auto space-y-5 pb-12">
         <PageBreadCrumb
           pageTitle="Mi Flota"
           title="Mi Flota: Conductores y Vehículos"

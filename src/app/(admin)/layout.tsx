@@ -1,6 +1,8 @@
 "use client";
 
 import { useSidebar } from "@/context/SidebarContext";
+import { OnboardingProvider } from "@/context/OnboardingContext";
+import ProfileSelectionModal from "@/components/onboarding/ProfileSelectionModal";
 import { useTenant } from "@/context/TenantContext";
 import { toast } from "@/context/ToastContext";
 import { getModuleLabel } from "@/lib/profiles/moduleCatalog";
@@ -177,22 +179,25 @@ export default function AdminLayout({
     : "lg:ml-[76px]";
 
   return (
-    <div className="min-h-screen xl:flex bg-slate-50 dark:bg-[#090d16]">
-      {/* Sidebar and Backdrop */}
-      <AppSidebar />
-      <Backdrop />
-      {/* Main Content Area */}
-      <div
-        className={`flex-1 min-w-0 transition-all duration-200 ease-in-out ${mainContentMargin}`}
-      >
-        <Suspense fallback={null}>
-          <AdminGuard />
-        </Suspense>
-        {/* Header */}
-        <AppHeader />
-        {/* Page Content */}
-        <div className="p-4 mx-auto max-w-[1520px] md:p-6">{children}</div>
+    <OnboardingProvider>
+      <div className="min-h-screen xl:flex bg-slate-50 dark:bg-[#090d16]">
+        {/* Sidebar and Backdrop */}
+        <AppSidebar />
+        <Backdrop />
+        {/* Main Content Area */}
+        <div
+          className={`flex-1 min-w-0 transition-all duration-200 ease-in-out ${mainContentMargin}`}
+        >
+          <Suspense fallback={null}>
+            <AdminGuard />
+          </Suspense>
+          {/* Header */}
+          <AppHeader />
+          {/* Page Content */}
+          <div className="p-4 mx-auto max-w-[1520px] md:p-6">{children}</div>
+        </div>
       </div>
-    </div>
+      <ProfileSelectionModal />
+    </OnboardingProvider>
   );
 }

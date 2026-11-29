@@ -476,7 +476,7 @@ export default function ArchivoCronologicoPage() {
   ], []);
 
   return (
-    <div className="space-y-5">
+    <div data-tour="archivo-header" className="space-y-5">
       <PageBreadCrumb
         pageTitle="Archivo Cronológico"
         title="Archivo Cronológico de Residuos"
