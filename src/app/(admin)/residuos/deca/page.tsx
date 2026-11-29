@@ -61,7 +61,8 @@ import {
   AlertTriangle,
   Share2,
   Mail,
-  MessageCircle
+  MessageCircle,
+  Bell
 } from 'lucide-react';
 
 export default function DecaManagementPage() {
@@ -451,6 +452,39 @@ export default function DecaManagementPage() {
     );
   };
 
+  const handleSendPushNotification = async (doc: DecaDocument) => {
+    try {
+      const res = await fetch('/api/push/notify-deca', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ decaId: doc.id, force: true }),
+      });
+      const json = (await res.json()) as {
+        sent?: number;
+        failed?: number;
+        skippedReason?: string;
+        error?: string;
+      };
+      if (!res.ok) {
+        toast.error(json.error || 'No se pudo enviar la notificación Push.');
+        return;
+      }
+      if ((json.sent ?? 0) > 0) {
+        toast.success(`Notificación Push enviada (${json.sent} dispositivo/s).`);
+      } else if (json.skippedReason === 'VAPID_NOT_CONFIGURED') {
+        toast.error('Faltan claves VAPID en el servidor.');
+      } else if (json.skippedReason === 'DRIVER_NOT_FOUND') {
+        toast.info(`No hay conductor activo con DNI ${doc.conductor_dni || ''}.`);
+      } else if ((json.failed ?? 0) > 0) {
+        toast.error('Error al entregar el Push (revisa claves VAPID o suscripción).');
+      } else {
+        toast.info('El conductor aún no tiene avisos Push activos en su PWA.');
+      }
+    } catch {
+      toast.error('No se pudo enviar la notificación Push.');
+    }
+  };
+
   const decaColumns = useMemo<ColumnDef<DecaDocument>[]>(
     () => [
       {
@@ -646,26 +680,10 @@ export default function DecaManagementPage() {
                 <button
                   type="button"
                   title="Enviar notificación Push al conductor"
-                  onClick={async () => {
-                    try {
-                      const res = await fetch('/api/push/notify-deca', {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ decaId: doc.id, force: true }),
-                      });
-                      const json = await res.json();
-                      if (res.ok && json.sent > 0) {
-                        toast.success(`Notificación enviada (${json.sent} dispositivo/s).`);
-                      } else {
-                        toast.info('El conductor aún no tiene avisos Push activos en su PWA.');
-                      }
-                    } catch {
-                      toast.error('No se pudo enviar la notificación Push.');
-                    }
-                  }}
-                  className="px-2 py-1 rounded-lg text-xs font-medium text-blue-600 hover:bg-blue-50 dark:text-blue-400 dark:hover:bg-blue-950/40"
+                  onClick={() => handleSendPushNotification(doc)}
+                  className="p-2 rounded-lg text-blue-600 hover:bg-blue-50 border border-blue-200 dark:border-blue-800/60 dark:text-blue-400 dark:hover:bg-blue-950/40 transition"
                 >
-                  Avisar
+                  <Bell className="w-4 h-4" />
                 </button>
               )}
             </div>
@@ -673,7 +691,8 @@ export default function DecaManagementPage() {
         },
       },
     ],
-    [documents]
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [documents, premiumEval.active]
   );
 
   const originUrl = typeof window !== 'undefined' ? window.location.origin : '';
@@ -912,6 +931,16 @@ export default function DecaManagementPage() {
                       )}
                       Copiar mensaje
                     </button>
+                    {premiumEval.active && qrModalDoc.conductor_dni && (
+                      <button
+                        type="button"
+                        onClick={() => handleSendPushNotification(qrModalDoc)}
+                        className="flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold transition shadow-xs cursor-pointer"
+                      >
+                        <Bell className="w-3.5 h-3.5" />
+                        Avisar Push
+                      </button>
+                    )}
                     {canNativeShare && (
                       <button
                         type="button"
