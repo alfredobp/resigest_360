@@ -35,7 +35,8 @@ describe('pushNotificationService', () => {
     });
     expect(res1.skippedReason).toBe('VAPID_NOT_CONFIGURED');
 
-    process.env.VAPID_PRIVATE_KEY = 'vapid-priv';
+    process.env.VAPID_PRIVATE_KEY = '"vapid+priv/=="';
+    process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY = '"vapid+pub/="';
     const res2 = await pushNotificationService.sendDecaAssignedNotification({
       userId: 'u1',
       conductorDni: '',
@@ -43,6 +44,11 @@ describe('pushNotificationService', () => {
       token: 'dca_1',
     });
     expect(res2.skippedReason).toBe('NO_DRIVER_DNI');
+    expect(mockSetVapidDetails).toHaveBeenCalledWith(
+      'mailto:soporte@resigest360.com',
+      'vapid-pub_',
+      'vapid-priv_'
+    );
   });
 
   it('skips when driver or subscriptions are not found', async () => {

@@ -35,10 +35,21 @@ function normalizeDni(dni?: string | null): string {
   return (dni || '').trim().toUpperCase().replace(/[\s-]/g, '');
 }
 
+function normalizeVapidKey(value?: string | null): string {
+  return (value || '')
+    .trim()
+    .replace(/^["']|["']$/g, '')
+    .replace(/\+/g, '-')
+    .replace(/\//g, '_')
+    .replace(/=+$/g, '');
+}
+
 function configureVapid(): boolean {
-  const publicKey = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY?.trim();
-  const privateKey = process.env.VAPID_PRIVATE_KEY?.trim();
-  const subject = (process.env.VAPID_SUBJECT || 'mailto:soporte@resigest360.com').trim();
+  const publicKey = normalizeVapidKey(process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY);
+  const privateKey = normalizeVapidKey(process.env.VAPID_PRIVATE_KEY);
+  const subject = (process.env.VAPID_SUBJECT || 'mailto:soporte@resigest360.com')
+    .trim()
+    .replace(/^["']|["']$/g, '');
 
   if (!publicKey || !privateKey) {
     return false;
