@@ -68,7 +68,7 @@ export default function CompanyContextSwitcher() {
       <button
         type="button"
         onClick={() => setOpen((prev) => !prev)}
-        className={`flex items-center gap-2 px-3 py-1.5 rounded-xl border text-xs font-medium transition shadow-sm ${isDelegated
+        className={`flex items-center gap-2 px-3 py-1.5 rounded-xl border text-xs font-medium transition shadow-sm whitespace-nowrap ${isDelegated
           ? 'border-amber-300 dark:border-amber-800 bg-amber-50/80 dark:bg-amber-950/40 text-amber-900 dark:text-amber-200 hover:bg-amber-100/70'
           : 'border-emerald-200 dark:border-emerald-900/60 bg-emerald-50/70 dark:bg-emerald-950/30 text-emerald-800 dark:text-emerald-200 hover:bg-emerald-100/70'
           }`}
@@ -84,7 +84,7 @@ export default function CompanyContextSwitcher() {
           <Briefcase className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
         )}
         <span
-          className={`text-[10px] font-bold uppercase tracking-wider hidden sm:inline ${isDelegated
+          className={`text-[10px] font-bold uppercase tracking-wider hidden sm:inline whitespace-nowrap shrink-0 ${isDelegated
             ? 'text-amber-700 dark:text-amber-400'
             : 'text-emerald-700 dark:text-emerald-400'
             }`}

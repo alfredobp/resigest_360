@@ -156,14 +156,7 @@ describe('Supabase Middleware updateSession', () => {
     consoleSpy.mockRestore();
   });
 
-  describe('Control de acceso por perfil, onboarding y rutas demo', () => {
-    const origDemo = process.env.ENABLE_DEMO_ACCESS;
-    const origPublicDemo = process.env.NEXT_PUBLIC_ENABLE_DEMO_ACCESS;
-
-    afterEach(() => {
-      process.env.ENABLE_DEMO_ACCESS = origDemo;
-      process.env.NEXT_PUBLIC_ENABLE_DEMO_ACCESS = origPublicDemo;
-    });
+  describe('Control de acceso por perfil y onboarding', () => {
 
     const buildDbMockClient = (opts: {
       role?: string;
@@ -197,27 +190,6 @@ describe('Supabase Middleware updateSession', () => {
         from: fromMock,
       };
     };
-
-    it('debe bloquear /accesos-prueba y /api/demo/signin si ENABLE_DEMO_ACCESS no está activo', async () => {
-      process.env.ENABLE_DEMO_ACCESS = 'false';
-      process.env.NEXT_PUBLIC_ENABLE_DEMO_ACCESS = 'false';
-      mockGetUser.mockResolvedValue({ data: { user: null }, error: null });
-
-      const pageRes = await updateSession(new NextRequest('https://resigest360.com/accesos-prueba'));
-      expect(pageRes.status).toBe(307);
-      expect(pageRes.headers.get('location')).toBe('https://resigest360.com/signin');
-
-      const apiRes = await updateSession(new NextRequest('https://resigest360.com/api/demo/signin'));
-      expect(apiRes.status).toBe(403);
-    });
-
-    it('debe permitir /accesos-prueba cuando ENABLE_DEMO_ACCESS=true', async () => {
-      process.env.ENABLE_DEMO_ACCESS = 'true';
-      mockGetUser.mockResolvedValue({ data: { user: null }, error: null });
-
-      const pageRes = await updateSession(new NextRequest('https://resigest360.com/accesos-prueba'));
-      expect(pageRes.status).toBe(200);
-    });
 
     it('debe redirigir a /onboarding cuando el usuario autenticado no tiene empresa configurada', async () => {
       mockGetUser.mockResolvedValue({

@@ -200,6 +200,25 @@ export const adminPlatformService = {
       }
     }
 
+    // 2.5 Cargar último login (last_sign_in_at) y estado de prueba desde /api/platform-admin/users
+    let lastSignInByUserId: Record<string, string | null> = {};
+    let trialByUserId: Record<string, { isTrial: boolean; expiresAt: string | null }> = {};
+    if (typeof fetch === 'function' && userIds.length > 0) {
+      try {
+        const res = await fetch('/api/platform-admin/users');
+        if (res.ok) {
+          const json = (await res.json()) as {
+            lastSignInByUserId?: Record<string, string | null>;
+            trialByUserId?: Record<string, { isTrial: boolean; expiresAt: string | null }>;
+          };
+          lastSignInByUserId = json.lastSignInByUserId || {};
+          trialByUserId = json.trialByUserId || {};
+        }
+      } catch {
+        // Silencioso en entornos sin endpoint o tests unitarios
+      }
+    }
+
     // 3. Cargar conteos agregados y métricas de operación (usando columnas reales del esquema)
     const [centersRes, disRes, contractsRes] = await Promise.all([
       supabase.from('production_centers').select('id, company_id'),
@@ -264,6 +283,9 @@ export const adminPlatformService = {
         user_email: prof?.email || 'Desconocido',
         user_name: prof?.name || 'Usuario',
         user_created_at: prof?.created_at,
+        user_last_sign_in_at: comp.user_id ? (lastSignInByUserId[comp.user_id] ?? null) : null,
+        user_is_trial: comp.user_id ? Boolean(trialByUserId[comp.user_id]?.isTrial) : false,
+        user_trial_expires_at: comp.user_id ? (trialByUserId[comp.user_id]?.expiresAt ?? null) : null,
         centers_count: centersByCompany.get(comp.id) || 0,
         dis_count: disByCompany.get(comp.id) || 0,
         contracts_count: contractsByCompany.get(comp.id) || 0,
@@ -734,6 +756,33 @@ export const adminPlatformService = {
     if (error) {
       throw new Error(`No se pudo actualizar el plan de la empresa: ${error.message}`);
     }
+  },
+
+  /**
+   * Crea un nuevo usuario en la plataforma con email y contraseña (solo Admin de Plataforma).
+   */
+  async createPlatformUser(payload: {
+    email: string;
+    password: string;
+    firstName?: string;
+    lastName?: string;
+    role?: 'user' | 'admin';
+    isTrial?: boolean;
+    trialDays?: number;
+  }): Promise<{ id: string; email: string; created_at?: string }> {
+    const res = await fetch('/api/platform-admin/users', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const json = (await res.json().catch(() => ({}))) as {
+      error?: string;
+      user?: { id: string; email: string; created_at?: string };
+    };
+    if (!res.ok || !json.user) {
+      throw new Error(json.error || 'No se pudo crear el usuario.');
+    }
+    return json.user;
   },
 };
 

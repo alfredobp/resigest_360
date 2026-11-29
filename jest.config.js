@@ -79,13 +79,12 @@ module.exports = {
     'src/services/memoriaAnualService.ts',
     'src/lib/profiles/moduleCatalog.ts',
     'src/services/tenantContextService.ts',
-    'src/app/api/demo/signin/route.ts',
-    'src/app/api/demo/onboarding-fixture/route.ts',
     'src/services/priorNotificationService.ts',
     'src/app/api/residuos/sira/enviar-nt/route.ts',
     'src/lib/validations/normativeCompliance.ts',
     'src/services/scrapYardService.ts',
     'src/services/documentSequenceService.ts',
+    'src/app/api/platform-admin/users/route.ts',
     'src/lib/validations/digitalSignature.ts',
     'src/lib/pdf/padesInspector.ts',
     'src/lib/signature/autoFirmaClient.ts',
@@ -394,18 +393,6 @@ module.exports = {
       lines: 80,
       statements: 80
     },
-    './src/app/api/demo/signin/route.ts': {
-      branches: 80,
-      functions: 80,
-      lines: 80,
-      statements: 80
-    },
-    './src/app/api/demo/onboarding-fixture/route.ts': {
-      branches: 80,
-      functions: 80,
-      lines: 80,
-      statements: 80
-    },
     './src/services/priorNotificationService.ts': {
       branches: 80,
       functions: 80,
@@ -431,6 +418,12 @@ module.exports = {
       statements: 80
     },
     './src/services/documentSequenceService.ts': {
+      branches: 80,
+      functions: 80,
+      lines: 80,
+      statements: 80
+    },
+    './src/app/api/platform-admin/users/route.ts': {
       branches: 80,
       functions: 80,
       lines: 80,

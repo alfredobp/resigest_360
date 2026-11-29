@@ -203,14 +203,6 @@ export default function LandingPage() {
               {theme === 'dark' ? <Sun className="h-4 w-4 text-amber-400" /> : <Moon className="h-4 w-4 text-slate-700" />}
             </button>
 
-            {/* Iniciar Sesión */}
-            <Link
-              href="/signin"
-              className="text-sm font-semibold px-4 py-2 text-slate-700 dark:text-slate-200 hover:text-emerald-600 dark:hover:text-emerald-400 transition-colors"
-            >
-              Iniciar Sesión
-            </Link>
-
             {/* Entrar a la App / Probar */}
             <Link
               href="/app"

@@ -1819,6 +1819,9 @@ export interface PlatformCompanyRecord extends Company {
   user_email?: string;
   user_name?: string;
   user_created_at?: string;
+  user_last_sign_in_at?: string | null;
+  user_is_trial?: boolean;
+  user_trial_expires_at?: string | null;
   centers_count?: number;
   dis_count?: number;
   contracts_count?: number;

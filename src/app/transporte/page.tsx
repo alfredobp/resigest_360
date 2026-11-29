@@ -145,11 +145,6 @@ export default function TransporteMobileHomePage() {
     router.replace('/signin');
   };
 
-  const showDemoBanner =
-    process.env.NEXT_PUBLIC_ENABLE_DEMO_ACCESS === 'true' &&
-    tenant?.userEmail &&
-    (tenant.userEmail.endsWith('.test') || tenant.userEmail === 'demo@resigest.com');
-
   // RES6-I09 / UXDEV-04 / UX-12: Resuelve versiones garantizando que si v2 está finalizada o activa, v1 nunca aparece como activa
   const { activeDecas, finishedDecas } = filterVigenteServices(decas);
   const disEnTransito = dis.filter((d) => d.estado_traslado === 'en_transito');
@@ -159,15 +154,6 @@ export default function TransporteMobileHomePage() {
       <Suspense fallback={null}>
         <DeniedQueryNotice />
       </Suspense>
-      {/* Barra superior prueba si aplica */}
-      {showDemoBanner && (
-        <div className="bg-amber-100 dark:bg-amber-950/60 border-b border-amber-200 dark:border-amber-900 px-4 py-2 text-xs text-amber-900 dark:text-amber-200 flex items-center justify-between gap-2">
-          <span className="truncate font-medium">Prueba: {tenant?.userEmail}</span>
-          <Link href="/accesos-prueba" className="font-bold underline shrink-0">
-            Cambiar perfil
-          </Link>
-        </div>
-      )}
 
       {/* Cabecera Móvil-First */}
       <header className="sticky top-0 z-20 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 px-4 py-3.5">

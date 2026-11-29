@@ -1,7 +1,6 @@
 'use client';
 
 import { useState, useEffect, useMemo } from 'react';
-import Link from 'next/link';
 import PageBreadCrumb from '@/components/common/PageBreadCrumb';
 import PageSkeleton from '@/components/common/PageSkeleton';
 import Button from '@/components/ui/button/Button';
@@ -16,7 +15,7 @@ import CarrierModal from '@/components/residuos/CarrierModal';
 import CarrierFleetModal from '@/components/residuos/CarrierFleetModal';
 
 export default function TransportistasPage() {
-    const { activeCompanyId, canWrite, hasModule } = useTenant();
+    const { activeCompanyId, canWrite } = useTenant();
     const [loading, setLoading] = useState(true);
     const [carriers, setCarriers] = useState<Carrier[]>([]);
     const [error, setError] = useState<string | null>(null);
@@ -191,26 +190,6 @@ export default function TransportistasPage() {
                         ) : undefined
                     }
                 />
-
-                {/* Banner Directorio Unificado */}
-                <div className="p-4 rounded-xl border border-brand-200 bg-brand-50/60 dark:bg-brand-950/20 dark:border-brand-800 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 shadow-xs">
-                    <div>
-                        <h4 className="font-semibold text-brand-900 dark:text-brand-300 text-sm flex items-center gap-1.5">
-                            Nuevo Directorio Unificado de Empresas
-                        </h4>
-                        <p className="text-xs text-brand-700 dark:text-brand-400 mt-0.5">
-                            Ahora puedes gestionar transportistas, gestores y productores bajo un mismo CIF sin duplicados.
-                        </p>
-                    </div>
-                    {hasModule('empresas') && (
-                        <Link
-                            href="/residuos/empresas?rol=transportista"
-                            className="inline-flex items-center text-xs font-semibold px-3 py-1.5 rounded-lg bg-brand-500 text-white hover:bg-brand-600 transition shadow-sm whitespace-nowrap"
-                        >
-                            Ver en Directorio Unificado →
-                        </Link>
-                    )}
-                </div>
 
                 {error && (
                     <Alert variant="error" title="Error" message={error} />

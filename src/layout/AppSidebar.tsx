@@ -618,12 +618,25 @@ const AppSidebar: React.FC = () => {
             {/* Indicador de empresa activa / delegación */}
             {activeCompany && (isExpanded || isHovered || isMobileOpen) && (
               <div className="mt-2 p-2.5 bg-slate-50 dark:bg-slate-900/70 border border-slate-200/80 dark:border-slate-800 rounded-lg text-xs space-y-1.5">
-                <div className="flex items-center justify-between gap-2 font-semibold text-slate-800 dark:text-slate-100">
-                  <span className="truncate">{activeCompany.nombre_comercial || activeCompany.razon_social}</span>
-                </div>
-                <p className="text-[11px] text-brand-600 dark:text-brand-400 font-medium">
-                  {isDelegated ? "Actuando en nombre de" : `Perfil: ${PROFILE_DEFINITIONS[perfilOperativo].shortLabel}`}
-                </p>
+                {isDelegated ? (
+                  <>
+                    <p className="text-[11px] text-brand-600 dark:text-brand-400 font-medium">
+                      Actuando en nombre de:
+                    </p>
+                    <div className="flex items-center justify-between gap-2 font-semibold text-slate-800 dark:text-slate-100">
+                      <span className="truncate">{activeCompany.nombre_comercial || activeCompany.razon_social}</span>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <div className="flex items-center justify-between gap-2 font-semibold text-slate-800 dark:text-slate-100">
+                      <span className="truncate">{activeCompany.nombre_comercial || activeCompany.razon_social}</span>
+                    </div>
+                    <p className="text-[11px] text-brand-600 dark:text-brand-400 font-medium">
+                      {`Perfil: ${PROFILE_DEFINITIONS[perfilOperativo].shortLabel}`}
+                    </p>
+                  </>
+                )}
                 {isPlatformAdmin && (
                   <button
                     type="button"

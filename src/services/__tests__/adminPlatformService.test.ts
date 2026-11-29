@@ -841,5 +841,33 @@ describe('adminPlatformService - Administración y Auditoría de Plataforma', ()
         adminPlatformService.setCompanyPremiumPlan(10, { planTier: 'basico' })
       ).rejects.toThrow('No se pudo actualizar el plan de la empresa');
     });
+
+    it('crea un usuario desde admin y propaga errores del endpoint', async () => {
+      const origFetch = global.fetch;
+      global.fetch = jest.fn().mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ ok: true, user: { id: 'u-99', email: 'nuevo@empresa.es' } }),
+      }) as never;
+
+      const created = await adminPlatformService.createPlatformUser({
+        email: 'nuevo@empresa.es',
+        password: 'Password123!',
+      });
+      expect(created.id).toBe('u-99');
+
+      global.fetch = jest.fn().mockResolvedValueOnce({
+        ok: false,
+        json: async () => ({ error: 'El correo ya existe.' }),
+      }) as never;
+
+      await expect(
+        adminPlatformService.createPlatformUser({
+          email: 'nuevo@empresa.es',
+          password: 'Password123!',
+        })
+      ).rejects.toThrow('El correo ya existe.');
+
+      global.fetch = origFetch;
+    });
   });
 });

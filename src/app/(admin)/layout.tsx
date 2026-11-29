@@ -3,7 +3,8 @@
 import { useSidebar } from "@/context/SidebarContext";
 import { useTenant } from "@/context/TenantContext";
 import { toast } from "@/context/ToastContext";
-import { getModuleLabel, PROFILE_DEFINITIONS } from "@/lib/profiles/moduleCatalog";
+import { getModuleLabel } from "@/lib/profiles/moduleCatalog";
+import { createClient } from "@/lib/supabase/client";
 import type { AppModule } from "@/types/wasteManagement";
 import AppHeader from "@/layout/AppHeader";
 import AppSidebar from "@/layout/AppSidebar";
@@ -12,11 +13,42 @@ import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import React, { useEffect, Suspense } from "react";
 
-function AdminGuardAndDemoBanner() {
-  const { tenant, loading, canAccessRoute, isPlatformAdmin, perfilOperativo, activeCompany } = useTenant();
+function AdminGuard() {
+  const { tenant, loading, canAccessRoute, isPlatformAdmin } = useTenant();
   const pathname = usePathname();
   const router = useRouter();
   const searchParams = useSearchParams();
+  const [trialInfo, setTrialInfo] = React.useState<{
+    expiresAt: string;
+    remainingDays: number;
+  } | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    async function checkTrialMeta() {
+      try {
+        const supabase = createClient();
+        const {
+          data: { user },
+        } = await supabase.auth.getUser();
+        const meta = (user?.user_metadata || {}) as {
+          is_trial_account?: boolean;
+          trial_expires_at?: string;
+        };
+        if (!active || !meta.is_trial_account || !meta.trial_expires_at) return;
+        const expiresMs = new Date(meta.trial_expires_at).getTime();
+        if (Number.isNaN(expiresMs)) return;
+        const remainingDays = Math.ceil((expiresMs - Date.now()) / 86400000);
+        setTrialInfo({ expiresAt: meta.trial_expires_at, remainingDays });
+      } catch {
+        // ignore
+      }
+    }
+    checkTrialMeta();
+    return () => {
+      active = false;
+    };
+  }, [tenant?.userId]);
 
   // Mostrar aviso si el middleware redirigió por módulo denegado
   useEffect(() => {
@@ -42,32 +74,42 @@ function AdminGuardAndDemoBanner() {
     }
   }, [loading, tenant, isPlatformAdmin, canAccessRoute, pathname, router]);
 
-  const showDemoBanner =
-    process.env.NEXT_PUBLIC_ENABLE_DEMO_ACCESS === "true" &&
-    tenant?.userEmail &&
-    (tenant.userEmail.endsWith(".test") || tenant.userEmail === "demo@resigest.com");
-
-  if (!showDemoBanner || !tenant) {
+  if (!trialInfo) {
     return null;
   }
 
+  const formattedExpiry = new Date(trialInfo.expiresAt).toLocaleDateString("es-ES");
+  const isExpired = trialInfo.remainingDays <= 0;
+
   return (
-    <div className="bg-amber-50 dark:bg-amber-950/40 border-b border-amber-200 dark:border-amber-900/60 px-4 py-2 text-xs text-amber-900 dark:text-amber-200 flex flex-wrap items-center justify-between gap-2">
+    <div
+      className={`border-b px-4 py-2 text-xs flex flex-wrap items-center justify-between gap-2 ${
+        isExpired
+          ? "bg-red-50 dark:bg-red-950/40 border-red-200 dark:border-red-900/60 text-red-900 dark:text-red-200"
+          : "bg-amber-50 dark:bg-amber-950/40 border-amber-200 dark:border-amber-900/60 text-amber-900 dark:text-amber-200"
+      }`}
+    >
       <div className="flex items-center gap-2 flex-wrap">
-        <span className="px-2 py-0.5 rounded-full bg-amber-200/80 dark:bg-amber-900 text-amber-950 dark:text-amber-100 font-bold uppercase tracking-wider text-[10px]">
+        <span
+          className={`px-2 py-0.5 rounded-full font-bold uppercase tracking-wider text-[10px] ${
+            isExpired
+              ? "bg-red-200/80 dark:bg-red-900 text-red-950 dark:text-red-100"
+              : "bg-amber-200/80 dark:bg-amber-900 text-amber-950 dark:text-amber-100"
+          }`}
+        >
           Cuenta de prueba
         </span>
         <span className="font-medium">
-          {tenant.userEmail} ·{" "}
-          <strong>{activeCompany?.nombre_comercial || activeCompany?.razon_social || "Sin empresa"}</strong>{" "}
-          ({PROFILE_DEFINITIONS[perfilOperativo].shortLabel})
+          {isExpired
+            ? `Tu periodo de prueba finalizó el ${formattedExpiry}. Contacta con soporte para activar tu plan.`
+            : `Te ${trialInfo.remainingDays === 1 ? "queda" : "quedan"} ${trialInfo.remainingDays} ${trialInfo.remainingDays === 1 ? "día" : "días"} de prueba (válida hasta el ${formattedExpiry}).`}
         </span>
       </div>
       <Link
-        href="/accesos-prueba"
-        className="font-semibold text-amber-800 dark:text-amber-300 underline hover:text-amber-950"
+        href="/soporte"
+        className="font-semibold underline hover:opacity-80"
       >
-        Cambiar cuenta de prueba →
+        Contactar soporte →
       </Link>
     </div>
   );
@@ -144,7 +186,7 @@ export default function AdminLayout({
         className={`flex-1 min-w-0 transition-all duration-200 ease-in-out ${mainContentMargin}`}
       >
         <Suspense fallback={null}>
-          <AdminGuardAndDemoBanner />
+          <AdminGuard />
         </Suspense>
         {/* Header */}
         <AppHeader />

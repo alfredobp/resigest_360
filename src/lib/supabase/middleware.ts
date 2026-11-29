@@ -3,12 +3,8 @@ import { NextResponse, type NextRequest } from 'next/server'
 import { canAccessPath, getRequiredModuleForPath } from '@/lib/profiles/moduleCatalog'
 import { ACTIVE_COMPANY_COOKIE, resolveTenantContext } from '@/services/tenantContextService'
 
-// Rutas API accesibles sin sesión (formulario comercial, descarga de inspección DeCA, firma pública DI, portal PWA conductor y acceso demo si está habilitado)
-export const PUBLIC_API_PREFIXES = ['/api/contact', '/api/deca/', '/api/demo/', '/api/public/', '/api/mobile/conductor/', '/api/push/subscribe']
-
-export function isDemoAccessEnabled(): boolean {
-  return process.env.ENABLE_DEMO_ACCESS === 'true' || process.env.NEXT_PUBLIC_ENABLE_DEMO_ACCESS === 'true'
-}
+// Rutas API accesibles sin sesión (formulario comercial, descarga de inspección DeCA, firma pública DI, portal PWA conductor)
+export const PUBLIC_API_PREFIXES = ['/api/contact', '/api/deca/', '/api/public/', '/api/mobile/conductor/', '/api/push/subscribe']
 
 function redirectWithSupabaseCookies(
   url: URL,
@@ -74,17 +70,6 @@ export async function updateSession(request: NextRequest) {
   }
 
   const pathname = request.nextUrl.pathname
-  const demoEnabled = isDemoAccessEnabled()
-
-  // Bloquear rutas demo si el flag no está activo
-  if (!demoEnabled && (pathname.startsWith('/accesos-prueba') || pathname.startsWith('/api/demo/'))) {
-    if (pathname.startsWith('/api/')) {
-      return NextResponse.json({ error: 'Acceso demo deshabilitado.' }, { status: 403 })
-    }
-    const url = request.nextUrl.clone()
-    url.pathname = '/signin'
-    return NextResponse.redirect(url)
-  }
 
   // API protegida por defecto: sin sesión responde 401 JSON (no redirección)
   if (
@@ -104,7 +89,6 @@ export async function updateSession(request: NextRequest) {
     pathname !== '/' &&
     !pathname.startsWith('/signin') &&
     !pathname.startsWith('/signup') &&
-    !pathname.startsWith('/accesos-prueba') &&
     !pathname.startsWith('/error-404') &&
     !pathname.startsWith('/auth/') &&
     !pathname.startsWith('/api/') && // Gestionado arriba (401 para API)
@@ -162,7 +146,6 @@ export async function updateSession(request: NextRequest) {
     !pathname.startsWith('/public/') &&
     !pathname.startsWith('/mobile/deca/') &&
     !pathname.startsWith('/mobile/conductor') &&
-    !pathname.startsWith('/accesos-prueba') &&
     !pathname.startsWith('/error-404')
   ) {
     // 1. Redirigir a /onboarding si el usuario aún no ha configurado ninguna empresa
