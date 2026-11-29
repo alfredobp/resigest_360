@@ -691,7 +691,6 @@ export default function DecaManagementPage() {
         },
       },
     ],
-    // eslint-disable-next-line react-hooks/exhaustive-deps
     [documents, premiumEval.active]
   );
 
