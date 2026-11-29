@@ -113,6 +113,7 @@ export default function DecaManagementPage() {
     matricula_tractora: '',
     matricula_remolque: '',
     conductor_nombre: '',
+    conductor_dni: '',
     fecha_transporte: new Date().toISOString().split('T')[0],
     estado: 'vigente',
   };
@@ -246,6 +247,7 @@ export default function DecaManagementPage() {
       matricula_tractora: defaultTractora,
       matricula_remolque: defaultRemolque,
       conductor_nombre: defaultConductor,
+      conductor_dni: fleetDrivers[0]?.dni || currentCarrier?.flota_conductores?.[0]?.dni || '',
       fecha_transporte: new Date().toISOString().split('T')[0],
       estado: 'vigente',
     };
@@ -271,6 +273,8 @@ export default function DecaManagementPage() {
     setFormData((prev) => ({
       ...prev,
       conductor_nombre: drv.nombre,
+      conductor_dni: drv.dni || '',
+      conductor_telefono: drv.telefono || prev.conductor_telefono || '',
       matricula_tractora: drv.vehiculo_asignado || linkedVehicle?.matricula || prev.matricula_tractora || '',
       matricula_remolque: drv.remolque_asignado || linkedVehicle?.remolque_habitual || prev.matricula_remolque || '',
     }));
@@ -431,8 +435,16 @@ export default function DecaManagementPage() {
   };
 
   const openVersionModal = (doc: DecaDocument) => {
+    const matchedDriver = fleetDrivers.find(
+      (d) =>
+        doc.conductor_nombre &&
+        d.nombre.trim().toLowerCase() === doc.conductor_nombre.trim().toLowerCase()
+    );
     setVersionModalDoc(doc);
-    setFormData({ ...doc });
+    setFormData({
+      ...doc,
+      conductor_dni: doc.conductor_dni || matchedDriver?.dni || '',
+    });
     setMotivoVersion('');
     setVersionErrors({});
   };
@@ -1449,7 +1461,28 @@ export default function DecaManagementPage() {
                       type="text"
                       list="deca_conductores_datalist"
                       value={formData.conductor_nombre || ''}
-                      onChange={(e) => setFormData({ ...formData, conductor_nombre: e.target.value })}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        const matched = fleetDrivers.find(
+                          (d) => d.nombre.trim().toLowerCase() === val.trim().toLowerCase()
+                        );
+                        setFormData({
+                          ...formData,
+                          conductor_nombre: val,
+                          ...(matched?.dni ? { conductor_dni: matched.dni } : {}),
+                        });
+                      }}
+                    />
+                  </div>
+                  <div>
+                    <Label htmlFor="deca_create_conductor_dni">DNI / NIE Conductor (PWA y Push)</Label>
+                    <Input
+                      id="deca_create_conductor_dni"
+                      type="text"
+                      placeholder="Ej. 12345678A"
+                      value={formData.conductor_dni || ''}
+                      onChange={(e) => setFormData({ ...formData, conductor_dni: e.target.value })}
+                      className="font-mono uppercase"
                     />
                   </div>
                 </div>
@@ -1752,7 +1785,28 @@ export default function DecaManagementPage() {
                     id="deca_version_conductor_nombre"
                     type="text"
                     value={formData.conductor_nombre || ''}
-                    onChange={(e) => setFormData({ ...formData, conductor_nombre: e.target.value })}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      const matched = fleetDrivers.find(
+                        (d) => d.nombre.trim().toLowerCase() === val.trim().toLowerCase()
+                      );
+                      setFormData({
+                        ...formData,
+                        conductor_nombre: val,
+                        ...(matched?.dni ? { conductor_dni: matched.dni } : {}),
+                      });
+                    }}
+                  />
+                </div>
+                <div>
+                  <Label htmlFor="deca_version_conductor_dni">DNI / NIE Conductor</Label>
+                  <Input
+                    id="deca_version_conductor_dni"
+                    type="text"
+                    placeholder="Ej. 12345678A"
+                    value={formData.conductor_dni || ''}
+                    onChange={(e) => setFormData({ ...formData, conductor_dni: e.target.value })}
+                    className="font-mono uppercase"
                   />
                 </div>
                 <div>
