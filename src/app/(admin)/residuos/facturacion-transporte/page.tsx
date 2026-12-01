@@ -387,13 +387,17 @@ export default function CarrierBillingPage() {
     }
   };
 
-  const handleCreateInvoice = async (invoiceType: 'individual' | 'recapitulativa_mensual') => {
-    if (!activeCompany || !activeCompanyId || selectedBillingIds.length === 0 || busyAction) return;
+  const handleCreateInvoice = async (
+    invoiceType: 'individual' | 'recapitulativa_mensual',
+    explicitIds?: number[]
+  ) => {
+    const targetIds = explicitIds && explicitIds.length > 0 ? explicitIds : selectedBillingIds;
+    if (!activeCompany || !activeCompanyId || targetIds.length === 0 || busyAction) return;
     try {
       setBusyAction(true);
       const created = await carrierBillingService.createInvoiceDraft({
         company_id: activeCompanyId,
-        service_billing_ids: selectedBillingIds,
+        service_billing_ids: targetIds,
         invoice_type: invoiceType,
         issuer_name: activeCompany.razon_social || activeCompany.nombre_comercial || 'Transportista',
         issuer_nif: activeCompany.cif || '',
@@ -932,13 +936,26 @@ export default function CarrierBillingPage() {
                         )}
 
                         {permissions.canWrite && !billing?.active_invoice_id && (
-                          <button
-                            type="button"
-                            onClick={() => openValuationModal(deca)}
-                            className="min-h-[44px] px-3.5 py-2 rounded-xl border border-brand-300 dark:border-brand-700 bg-brand-50/70 dark:bg-brand-950/30 text-xs font-bold text-brand-700 dark:text-brand-300 hover:bg-brand-100 cursor-pointer"
-                          >
-                            {billing ? 'Editar importe / suplementos' : 'Valorar importe'}
-                          </button>
+                          <div className="flex flex-wrap items-center justify-end gap-2">
+                            <button
+                              type="button"
+                              onClick={() => openValuationModal(deca)}
+                              className="min-h-[44px] px-3.5 py-2 rounded-xl border border-brand-300 dark:border-brand-700 bg-brand-50/70 dark:bg-brand-950/30 text-xs font-bold text-brand-700 dark:text-brand-300 hover:bg-brand-100 cursor-pointer"
+                            >
+                              {billing ? 'Editar importe / suplementos' : 'Valorar importe'}
+                            </button>
+                            {canSelect && billing && permissions.canIssue && (
+                              <button
+                                type="button"
+                                disabled={busyAction}
+                                onClick={() => handleCreateInvoice('individual', [billing.id])}
+                                className="min-h-[44px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer"
+                              >
+                                <Receipt className="w-4 h-4" />
+                                Crear borrador
+                              </button>
+                            )}
+                          </div>
                         )}
                       </div>
                     </div>
@@ -1377,111 +1394,165 @@ export default function CarrierBillingPage() {
               {concepts.map((c, idx) => (
                 <div
                   key={idx}
-                  className="rounded-xl border border-slate-200 dark:border-slate-700 p-3 space-y-2"
+                  className="rounded-xl border border-slate-200 dark:border-slate-700 p-3 space-y-2.5"
                 >
-                  <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
-                    <select
-                      value={c.category}
-                      onChange={(e) => {
-                        const val = e.target.value as BillingConceptCategory;
-                        setConcepts((prev) =>
-                          prev.map((item, i) => (i === idx ? { ...item, category: val } : item))
-                        );
-                      }}
-                      className="sm:col-span-4 min-h-[40px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 text-xs"
-                    >
-                      {Object.entries(CONCEPT_CATEGORY_LABELS).map(([k, lbl]) => (
-                        <option key={k} value={k}>
-                          {lbl}
-                        </option>
-                      ))}
-                    </select>
-                    <input
-                      type="text"
-                      placeholder="Descripción del concepto"
-                      value={c.description}
-                      onChange={(e) =>
-                        setConcepts((prev) =>
-                          prev.map((item, i) =>
-                            i === idx ? { ...item, description: e.target.value } : item
+                  <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
+                    <div className="sm:col-span-4 space-y-1">
+                      <label
+                        htmlFor={`concept-cat-${idx}`}
+                        className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400"
+                      >
+                        Tipo de concepto
+                      </label>
+                      <select
+                        id={`concept-cat-${idx}`}
+                        value={c.category}
+                        onChange={(e) => {
+                          const val = e.target.value as BillingConceptCategory;
+                          setConcepts((prev) =>
+                            prev.map((item, i) => (i === idx ? { ...item, category: val } : item))
+                          );
+                        }}
+                        className="w-full min-h-[40px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 text-xs"
+                      >
+                        {Object.entries(CONCEPT_CATEGORY_LABELS).map(([k, lbl]) => (
+                          <option key={k} value={k}>
+                            {lbl}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="sm:col-span-8 space-y-1">
+                      <label
+                        htmlFor={`concept-desc-${idx}`}
+                        className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400"
+                      >
+                        Descripción del concepto
+                      </label>
+                      <input
+                        id={`concept-desc-${idx}`}
+                        type="text"
+                        placeholder="Ej. Porte origen -> destino, espera 1h, peaje..."
+                        value={c.description}
+                        onChange={(e) =>
+                          setConcepts((prev) =>
+                            prev.map((item, i) =>
+                              i === idx ? { ...item, description: e.target.value } : item
+                            )
                           )
-                        )
-                      }
-                      className="sm:col-span-8 min-h-[40px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 text-xs"
-                    />
+                        }
+                        className="w-full min-h-[40px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 text-xs"
+                      />
+                    </div>
                   </div>
 
-                  <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 items-center">
-                    <input
-                      type="number"
-                      step="any"
-                      placeholder="Cant."
-                      aria-label="Cantidad"
-                      value={c.quantity}
-                      onChange={(e) =>
-                        setConcepts((prev) =>
-                          prev.map((item, i) =>
-                            i === idx ? { ...item, quantity: Number(e.target.value) } : item
+                  <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5 items-end">
+                    <div className="space-y-1">
+                      <label
+                        htmlFor={`concept-qty-${idx}`}
+                        className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400"
+                      >
+                        Cantidad
+                      </label>
+                      <input
+                        id={`concept-qty-${idx}`}
+                        type="number"
+                        step="any"
+                        placeholder="1"
+                        aria-label="Cantidad"
+                        value={c.quantity}
+                        onChange={(e) =>
+                          setConcepts((prev) =>
+                            prev.map((item, i) =>
+                              i === idx ? { ...item, quantity: Number(e.target.value) } : item
+                            )
                           )
-                        )
-                      }
-                      className="min-h-[40px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 text-xs"
-                    />
-                    <input
-                      type="number"
-                      step="0.01"
-                      placeholder="Precio €"
-                      aria-label="Precio unitario"
-                      value={c.unit_price}
-                      onChange={(e) =>
-                        setConcepts((prev) =>
-                          prev.map((item, i) =>
-                            i === idx ? { ...item, unit_price: Number(e.target.value) } : item
+                        }
+                        className="w-full min-h-[40px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 text-xs"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label
+                        htmlFor={`concept-price-${idx}`}
+                        className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400"
+                      >
+                        Precio unit. (€)
+                      </label>
+                      <input
+                        id={`concept-price-${idx}`}
+                        type="number"
+                        step="0.01"
+                        placeholder="0,00"
+                        aria-label="Precio unitario"
+                        value={c.unit_price}
+                        onChange={(e) =>
+                          setConcepts((prev) =>
+                            prev.map((item, i) =>
+                              i === idx ? { ...item, unit_price: Number(e.target.value) } : item
+                            )
                           )
-                        )
-                      }
-                      className="min-h-[40px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 text-xs"
-                    />
-                    <input
-                      type="number"
-                      min="0"
-                      max="100"
-                      step="0.5"
-                      placeholder="Dto %"
-                      aria-label="Descuento porcentaje"
-                      value={c.discount_pct ?? 0}
-                      onChange={(e) =>
-                        setConcepts((prev) =>
-                          prev.map((item, i) =>
-                            i === idx ? { ...item, discount_pct: Number(e.target.value) } : item
+                        }
+                        className="w-full min-h-[40px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 text-xs"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label
+                        htmlFor={`concept-dto-${idx}`}
+                        className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400"
+                      >
+                        Descuento (%)
+                      </label>
+                      <input
+                        id={`concept-dto-${idx}`}
+                        type="number"
+                        min="0"
+                        max="100"
+                        step="0.5"
+                        placeholder="0"
+                        aria-label="Descuento porcentaje"
+                        value={c.discount_pct ?? 0}
+                        onChange={(e) =>
+                          setConcepts((prev) =>
+                            prev.map((item, i) =>
+                              i === idx ? { ...item, discount_pct: Number(e.target.value) } : item
+                            )
                           )
-                        )
-                      }
-                      className="min-h-[40px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 text-xs"
-                    />
-                    <select
-                      aria-label="IVA porcentaje"
-                      value={c.vat_rate}
-                      onChange={(e) =>
-                        setConcepts((prev) =>
-                          prev.map((item, i) =>
-                            i === idx ? { ...item, vat_rate: Number(e.target.value) } : item
+                        }
+                        className="w-full min-h-[40px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 text-xs"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label
+                        htmlFor={`concept-vat-${idx}`}
+                        className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400"
+                      >
+                        IVA (%)
+                      </label>
+                      <select
+                        id={`concept-vat-${idx}`}
+                        aria-label="IVA porcentaje"
+                        value={c.vat_rate}
+                        onChange={(e) =>
+                          setConcepts((prev) =>
+                            prev.map((item, i) =>
+                              i === idx ? { ...item, vat_rate: Number(e.target.value) } : item
+                            )
                           )
-                        )
-                      }
-                      className="min-h-[40px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 text-xs"
-                    >
-                      {ALLOWED_VAT_RATES.map((r) => (
-                        <option key={r} value={r}>
-                          IVA {r}%
-                        </option>
-                      ))}
-                    </select>
+                        }
+                        className="w-full min-h-[40px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 text-xs"
+                      >
+                        {ALLOWED_VAT_RATES.map((r) => (
+                          <option key={r} value={r}>
+                            IVA {r}%
+                          </option>
+                        ))}
+                      </select>
+                    </div>
                     {concepts.length > 1 && (
                       <button
                         type="button"
                         onClick={() => setConcepts((prev) => prev.filter((_, i) => i !== idx))}
-                        className="text-xs text-red-600 font-semibold hover:underline cursor-pointer"
+                        className="min-h-[40px] text-xs text-red-600 font-semibold hover:underline cursor-pointer"
                       >
                         Quitar
                       </button>
