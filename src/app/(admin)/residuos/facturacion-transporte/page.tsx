@@ -33,6 +33,7 @@ import PageHeader from '@/components/common/PageHeader';
 import Badge from '@/components/ui/badge/Badge';
 import Button from '@/components/ui/button/Button';
 import { Modal } from '@/components/ui/modal';
+import { ConfirmModal } from '@/components/ui/modal/ConfirmModal';
 import Input from '@/components/form/input/InputField';
 import Label from '@/components/form/Label';
 import { decaService, filterVigenteServices } from '@/services/decaService';
@@ -184,6 +185,9 @@ export default function CarrierBillingPage() {
     reference: '',
     evidence_note: '',
   });
+
+  // Modal: Confirmar revisión humana y emisión de factura
+  const [issueModalInvoice, setIssueModalInvoice] = useState<CarrierInvoice | null>(null);
 
   // Modal: Rectificar factura
   const [rectifyModalInvoice, setRectifyModalInvoice] = useState<CarrierInvoice | null>(null);
@@ -416,19 +420,20 @@ export default function CarrierBillingPage() {
     }
   };
 
-  const handleIssueInvoice = async (invoice: CarrierInvoice) => {
+  const handleIssueInvoice = (invoice: CarrierInvoice) => {
     if (!activeCompanyId || busyAction) return;
-    if (
-      !window.confirm(
-        `¿Confirmas la revisión humana y emisión interna de la factura ${invoice.invoice_number} por ${formatEuro(invoice.total_amount)}? (Entorno de pruebas: sin envío fiscal AEAT ni cargo real)`
-      )
-    ) {
-      return;
-    }
+    setIssueModalInvoice(invoice);
+  };
+
+  const handleConfirmIssueInvoice = async () => {
+    if (!issueModalInvoice || !activeCompanyId || busyAction) return;
     try {
       setBusyAction(true);
-      await carrierBillingService.issueInvoice(invoice.id, activeCompanyId);
-      toast.success(`Factura ${invoice.invoice_number} emitida y pasada a seguimiento de cobros.`);
+      await carrierBillingService.issueInvoice(issueModalInvoice.id, activeCompanyId);
+      toast.success(
+        `Factura ${issueModalInvoice.invoice_number} emitida y pasada a seguimiento de cobros.`
+      );
+      setIssueModalInvoice(null);
       await loadAll();
     } catch (err: any) {
       toast.error(err?.message || 'No se pudo emitir la factura.');
@@ -1892,6 +1897,27 @@ export default function CarrierBillingPage() {
           </form>
         )}
       </Modal>
+
+      {/* MODAL DE PLATAFORMA: CONFIRMAR REVISIÓN HUMANA Y EMISIÓN */}
+      <ConfirmModal
+        isOpen={Boolean(issueModalInvoice)}
+        onClose={() => setIssueModalInvoice(null)}
+        onConfirm={handleConfirmIssueInvoice}
+        variant="primary"
+        title={
+          issueModalInvoice
+            ? `Revisar y emitir ${issueModalInvoice.invoice_number}`
+            : 'Confirmar emisión de factura'
+        }
+        message={
+          issueModalInvoice
+            ? `¿Confirmas la revisión humana y emisión interna de la factura ${issueModalInvoice.invoice_number} para ${issueModalInvoice.payer_name} por ${formatEuro(issueModalInvoice.total_amount)}? (Modo prueba: sin envío automático a la AEAT ni cargo real).`
+            : ''
+        }
+        confirmLabel="Confirmar y emitir"
+        cancelLabel="Cancelar"
+        isLoading={busyAction}
+      />
     </div>
   );
 }
