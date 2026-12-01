@@ -202,7 +202,7 @@ export async function generateDecaPDF(
         { label: 'Remolque', value: deca.matricula_remolque || 'No lleva / No consta' },
         { label: 'Conductor', value: deca.conductor_nombre || 'Conductor de la empresa transportista' },
         { label: 'DNI / Aut.', value: deca.conductor_dni || deca.autorizacion_especial || '-' },
-        { label: 'Horario', value: `${deca.hora_salida || 'Antes de inicio'} – ${deca.hora_cierre || 'En curso'}` },
+        { label: 'Horario', value: `${deca.hora_salida || 'Antes de inicio'} - ${deca.hora_cierre || 'En curso'}` },
       ],
     },
     yPos,

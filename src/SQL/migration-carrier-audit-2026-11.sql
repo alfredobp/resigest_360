@@ -84,28 +84,61 @@ DROP POLICY IF EXISTS "carrier_favorites_select_own" ON public.carrier_service_f
 CREATE POLICY "carrier_favorites_select_own"
     ON public.carrier_service_favorites FOR SELECT
     USING (
-        auth.uid() = user_id
+        public.is_admin()
+        OR auth.uid() = user_id
         OR EXISTS (
-            SELECT 1 FROM public.company_memberships cm
-            WHERE cm.company_id = carrier_service_favorites.company_id
-              AND cm.user_id = auth.uid()
+            SELECT 1 FROM public.companies c
+            WHERE c.id = carrier_service_favorites.company_id
+              AND (
+                  c.user_id = auth.uid()
+                  OR EXISTS (
+                      SELECT 1 FROM public.company_memberships cm
+                      WHERE cm.company_id = c.id AND cm.user_id = auth.uid()
+                  )
+              )
         )
     );
 
 DROP POLICY IF EXISTS "carrier_favorites_insert_own" ON public.carrier_service_favorites;
-CREATE POLICY "carrier_favorites_insert_own"
-    ON public.carrier_service_favorites FOR INSERT
-    WITH CHECK (auth.uid() = user_id);
-
 DROP POLICY IF EXISTS "carrier_favorites_update_own" ON public.carrier_service_favorites;
-CREATE POLICY "carrier_favorites_update_own"
-    ON public.carrier_service_favorites FOR UPDATE
-    USING (auth.uid() = user_id);
-
 DROP POLICY IF EXISTS "carrier_favorites_delete_own" ON public.carrier_service_favorites;
-CREATE POLICY "carrier_favorites_delete_own"
-    ON public.carrier_service_favorites FOR DELETE
-    USING (auth.uid() = user_id);
+DROP POLICY IF EXISTS "carrier_favorites_write_tenant" ON public.carrier_service_favorites;
+CREATE POLICY "carrier_favorites_write_tenant"
+    ON public.carrier_service_favorites FOR ALL
+    USING (
+        public.is_admin()
+        OR auth.uid() = user_id
+        OR EXISTS (
+            SELECT 1 FROM public.companies c
+            WHERE c.id = carrier_service_favorites.company_id
+              AND (
+                  c.user_id = auth.uid()
+                  OR EXISTS (
+                      SELECT 1 FROM public.company_memberships cm
+                      WHERE cm.company_id = c.id
+                        AND cm.user_id = auth.uid()
+                        AND cm.role IN ('owner', 'consultor_admin', 'consultor_operador')
+                  )
+              )
+        )
+    )
+    WITH CHECK (
+        public.is_admin()
+        OR auth.uid() = user_id
+        OR EXISTS (
+            SELECT 1 FROM public.companies c
+            WHERE c.id = carrier_service_favorites.company_id
+              AND (
+                  c.user_id = auth.uid()
+                  OR EXISTS (
+                      SELECT 1 FROM public.company_memberships cm
+                      WHERE cm.company_id = c.id
+                        AND cm.user_id = auth.uid()
+                        AND cm.role IN ('owner', 'consultor_admin', 'consultor_operador')
+                  )
+              )
+        )
+    );
 
 COMMIT;
 

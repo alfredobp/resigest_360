@@ -864,4 +864,50 @@ describe('carrierBillingService (Fase 2A — 8 comprobaciones de aceptación del
       expect.objectContaining({ external_sync_status: 'error', external_invoice_id: null })
     );
   });
+
+  it('reintenta numeración ante colisión 23505 y bloquea registrar cobros sobre rectificativas', async () => {
+    const svc = {
+      id: 1,
+      company_id: 10,
+      service_type: 'deca',
+      service_id: 101,
+      service_reference: 'DECA-1',
+      service_date: '2026-12-01',
+      billing_status: 'lista_para_facturar',
+      payer_name: 'Cliente A',
+      payer_nif: 'B11223344',
+      active_invoice_id: null,
+      concepts: [
+        { category: 'servicio_base', description: 'Porte', unit: 'viaje', quantity: 1, unit_price: 100, vat_rate: 21 },
+      ],
+    };
+
+    mockSupabase.from
+      .mockReturnValueOnce(makeChain([svc])) // load billings
+      .mockReturnValueOnce(makeChain([{ invoice_number: 'F-2026-00001' }])) // 1st next number -> 00002
+      .mockReturnValueOnce(makeChain(null, { code: '23505', message: 'duplicate key' })) // collision
+      .mockReturnValueOnce(makeChain([{ invoice_number: 'F-2026-00002' }])) // 2nd next number -> 00003
+      .mockReturnValueOnce(makeChain({ id: 90, invoice_number: 'F-2026-00003' })) // success
+      .mockReturnValueOnce(makeChain(null, null)) // lines
+      .mockReturnValueOnce(makeChain(null, null)); // lock
+
+    const retried = await carrierBillingService.createInvoiceDraft({
+      company_id: 10,
+      service_billing_ids: [1],
+      issuer_name: 'Trans',
+      issuer_nif: 'B99887766',
+    });
+    expect(retried.invoice_number).toBe('F-2026-00003');
+
+    // Bloqueo de cobro sobre rectificativa
+    mockSupabase.from.mockReturnValueOnce(
+      makeChain({ id: 91, invoice_status: 'emitida', invoice_type: 'rectificativa', total_amount: -121 })
+    );
+    await expect(
+      carrierBillingService.recordPayment(
+        { invoice_id: 91, entry_type: 'cobro', payment_date: '2026-12-01', amount: 50, method: 'transferencia' },
+        10
+      )
+    ).rejects.toThrow('rectificativa');
+  });
 });

@@ -384,40 +384,54 @@ export const carrierBillingService = {
     const totals = calculateBillingTotals(allConcepts);
     const now = new Date().toISOString();
 
-    const { data: createdInvoice, error: invError } = await supabase
-      .from('carrier_invoices')
-      .insert({
-        user_id: user.id,
-        company_id: companyId,
-        series: 'F',
-        invoice_number: invoiceNumber,
-        invoice_type: invoiceType,
-        invoice_status: 'borrador',
-        collection_status: 'sin_facturar',
-        issue_date: issueDate,
-        due_date: dueDate,
-        period_month: invoiceType === 'recapitulativa_mensual' ? groupingCheck.periodMonth || null : null,
-        issuer_name: input.issuer_name.trim(),
-        issuer_nif: input.issuer_nif.trim().toUpperCase(),
-        issuer_address: input.issuer_address?.trim() || null,
-        payer_company_id: billings[0].payer_company_id ?? null,
-        payer_name: billings[0].payer_name,
-        payer_nif: billings[0].payer_nif,
-        payer_address: billings[0].payer_address || null,
-        taxable_base: totals.taxable_base,
-        vat_amount: totals.vat_amount,
-        total_amount: totals.total_amount,
-        paid_amount: 0,
-        pending_amount: totals.total_amount,
-        external_sync_status: 'no_enviada',
-        is_test_mode: input.is_test_mode ?? true,
-        idempotency_key: idempotencyKey || null,
-        notes: input.notes?.trim() || null,
-        created_at: now,
-        updated_at: now,
-      })
-      .select()
-      .single();
+    let createdInvoice: CarrierInvoice | null = null;
+    let invError: any = null;
+    let candidateNumber = invoiceNumber;
+
+    for (let attempt = 0; attempt < 3; attempt++) {
+      if (attempt > 0) {
+        candidateNumber = await this.getNextInvoiceNumber(companyId, 'F', issueYear);
+      }
+      const insertRes = await supabase
+        .from('carrier_invoices')
+        .insert({
+          user_id: user.id,
+          company_id: companyId,
+          series: 'F',
+          invoice_number: candidateNumber,
+          invoice_type: invoiceType,
+          invoice_status: 'borrador',
+          collection_status: 'sin_facturar',
+          issue_date: issueDate,
+          due_date: dueDate,
+          period_month: invoiceType === 'recapitulativa_mensual' ? groupingCheck.periodMonth || null : null,
+          issuer_name: input.issuer_name.trim(),
+          issuer_nif: input.issuer_nif.trim().toUpperCase(),
+          issuer_address: input.issuer_address?.trim() || null,
+          payer_company_id: billings[0].payer_company_id ?? null,
+          payer_name: billings[0].payer_name,
+          payer_nif: billings[0].payer_nif,
+          payer_address: billings[0].payer_address || null,
+          taxable_base: totals.taxable_base,
+          vat_amount: totals.vat_amount,
+          total_amount: totals.total_amount,
+          paid_amount: 0,
+          pending_amount: totals.total_amount,
+          external_sync_status: 'no_enviada',
+          is_test_mode: input.is_test_mode ?? true,
+          idempotency_key: idempotencyKey || null,
+          notes: input.notes?.trim() || null,
+          created_at: now,
+          updated_at: now,
+        })
+        .select()
+        .single();
+
+      createdInvoice = (insertRes.data as CarrierInvoice) || null;
+      invError = insertRes.error;
+      if (!invError && createdInvoice) break;
+      if (invError?.code !== '23505') break;
+    }
 
     if (invError || !createdInvoice) {
       throw new Error(`Error al crear borrador de factura: ${invError?.message || 'Error desconocido'}`);
@@ -433,6 +447,15 @@ export const carrierBillingService = {
         }))
       );
       if (linesErr) {
+        try {
+          await supabase
+            .from('carrier_invoices')
+            .delete()
+            .eq('id', createdInvoice.id)
+            .eq('company_id', companyId);
+        } catch {
+          // Limpieza best-effort del borrador huérfano
+        }
         throw new Error(`Error al guardar líneas de factura: ${linesErr.message}`);
       }
     }
@@ -448,6 +471,15 @@ export const carrierBillingService = {
       .in('id', ids);
 
     if (lockErr) {
+      try {
+        await supabase
+          .from('carrier_invoices')
+          .delete()
+          .eq('id', createdInvoice.id)
+          .eq('company_id', companyId);
+      } catch {
+        // Limpieza best-effort del borrador huérfano
+      }
       throw new Error(`Error al vincular servicios al borrador de factura: ${lockErr.message}`);
     }
 
@@ -821,6 +853,9 @@ export const carrierBillingService = {
     }
     if (invoice.invoice_status === 'borrador' || invoice.invoice_status === 'anulada') {
       throw new Error('No se pueden registrar cobros sobre una factura en borrador o anulada.');
+    }
+    if (invoice.invoice_type === 'rectificativa') {
+      throw new Error('No se pueden registrar cobros directos sobre una factura rectificativa serie R.');
     }
 
     const now = new Date().toISOString();

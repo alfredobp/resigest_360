@@ -77,7 +77,7 @@ export function generateCarrierInvoicePDF(invoice: CarrierInvoice): jsPDF {
     title: `${isRectificative ? 'Factura Rectificativa' : 'Factura de Transporte'} ${invoice.invoice_number}`,
     subject: 'Facturación de servicios de transporte de residuos · RD 1619/2012',
     author: invoice.issuer_name || 'ResiGest 360',
-    creator: 'ResiGest 360 — Módulo Facturación Transporte',
+    creator: 'ResiGest 360 - Módulo Facturación Transporte',
     createdIso,
     updatedIso,
     fileIdSeed: `carrier-invoice-${invoice.id}-${invoice.invoice_number}`,

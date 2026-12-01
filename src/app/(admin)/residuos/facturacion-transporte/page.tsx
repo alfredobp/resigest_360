@@ -188,6 +188,10 @@ export default function CarrierBillingPage() {
 
   // Modal: Confirmar revisión humana y emisión de factura
   const [issueModalInvoice, setIssueModalInvoice] = useState<CarrierInvoice | null>(null);
+  // Modal: Confirmar envío de borrador a Holded
+  const [holdedSyncModalInvoice, setHoldedSyncModalInvoice] = useState<CarrierInvoice | null>(null);
+  // Modal: Confirmar eliminación de tarifa
+  const [deleteTariffModal, setDeleteTariffModal] = useState<CarrierTariff | null>(null);
 
   // Modal: Rectificar factura
   const [rectifyModalInvoice, setRectifyModalInvoice] = useState<CarrierInvoice | null>(null);
@@ -291,16 +295,23 @@ export default function CarrierBillingPage() {
     (b) => b.billing_status === 'lista_para_facturar' && !b.active_invoice_id
   ).length;
   const draftInvoicesCount = invoices.filter((i) => i.invoice_status === 'borrador').length;
-  const collectedTotal = invoices
-    .filter((i) => i.invoice_status === 'emitida')
-    .reduce((acc, i) => acc + (Number(i.paid_amount) || 0), 0);
-  const collectedInvoicesCount = invoices.filter(
-    (i) => i.invoice_status === 'emitida' && (i.collection_status === 'cobrada' || i.collection_status === 'parcial')
+  const collectibleInvoices = invoices.filter(
+    (i) => i.invoice_status === 'emitida' && i.invoice_type !== 'rectificativa'
+  );
+  const collectedTotal = collectibleInvoices.reduce(
+    (acc, i) => acc + (Number(i.paid_amount) || 0),
+    0
+  );
+  const collectedInvoicesCount = collectibleInvoices.filter(
+    (i) => i.collection_status === 'cobrada' || i.collection_status === 'parcial'
   ).length;
-  const pendingCollectionTotal = invoices
-    .filter((i) => i.invoice_status === 'emitida')
-    .reduce((acc, i) => acc + (Number(i.pending_amount) || 0), 0);
-  const overdueInvoicesCount = invoices.filter((i) => i.collection_status === 'vencida').length;
+  const pendingCollectionTotal = collectibleInvoices.reduce(
+    (acc, i) => acc + (Number(i.pending_amount) || 0),
+    0
+  );
+  const overdueInvoicesCount = collectibleInvoices.filter(
+    (i) => i.collection_status === 'vencida'
+  ).length;
 
   // Abrir modal de valoración para un DeCA
   const openValuationModal = (deca: DecaDocument) => {
@@ -605,7 +616,7 @@ export default function CarrierBillingPage() {
     }
   };
 
-  const handleSyncHolded = async (inv: CarrierInvoice) => {
+  const handleSyncHolded = (inv: CarrierInvoice) => {
     if (!activeCompanyId || busyAction) return;
     if (!activeCompany?.holded_api_key) {
       toast.warning(
@@ -613,19 +624,44 @@ export default function CarrierBillingPage() {
       );
       return;
     }
+    setHoldedSyncModalInvoice(inv);
+  };
+
+  const handleConfirmSyncHolded = async () => {
+    if (!holdedSyncModalInvoice || !activeCompanyId || busyAction) return;
     try {
       setBusyAction(true);
-      const updated = await carrierBillingService.syncInvoiceWithHolded(inv.id, {
-        companyId: activeCompanyId,
-        allowTestModeSync: Boolean(inv.is_test_mode),
-      });
+      const updated = await carrierBillingService.syncInvoiceWithHolded(
+        holdedSyncModalInvoice.id,
+        {
+          companyId: activeCompanyId,
+          allowTestModeSync: Boolean(holdedSyncModalInvoice.is_test_mode),
+        }
+      );
       toast.success(
         `Borrador sincronizado en Holded (ID ${updated.external_invoice_id}) pendiente de aprobación fiscal humana.`
       );
+      setHoldedSyncModalInvoice(null);
       await loadAll();
     } catch (err: any) {
       toast.error(err?.message || 'Error al sincronizar con Holded (marcado en estado de error).');
+      setHoldedSyncModalInvoice(null);
       await loadAll();
+    } finally {
+      setBusyAction(false);
+    }
+  };
+
+  const handleConfirmDeleteTariff = async () => {
+    if (!deleteTariffModal || !activeCompanyId || busyAction) return;
+    try {
+      setBusyAction(true);
+      await carrierBillingService.deleteTariff(deleteTariffModal.id, activeCompanyId);
+      toast.success(`Tarifa «${deleteTariffModal.name}» eliminada.`);
+      setDeleteTariffModal(null);
+      await loadAll();
+    } catch (err: any) {
+      toast.error(err?.message || 'No se pudo eliminar la tarifa.');
     } finally {
       setBusyAction(false);
     }
@@ -1186,13 +1222,15 @@ export default function CarrierBillingPage() {
         </div>
       ) : activeTab === 'cobros' ? (
         <div className="space-y-3">
-          {filteredInvoices.filter((i) => i.invoice_status === 'emitida').length === 0 ? (
+          {filteredInvoices.filter(
+            (i) => i.invoice_status === 'emitida' && i.invoice_type !== 'rectificativa'
+          ).length === 0 ? (
             <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-8 text-center text-sm text-slate-500">
               No hay facturas emitidas en seguimiento de cobro.
             </div>
           ) : (
             filteredInvoices
-              .filter((i) => i.invoice_status === 'emitida')
+              .filter((i) => i.invoice_status === 'emitida' && i.invoice_type !== 'rectificativa')
               .map((inv) => {
                 const colMeta = COLLECTION_STATUS_META[inv.collection_status];
                 return (
@@ -1313,11 +1351,8 @@ export default function CarrierBillingPage() {
                     <button
                       type="button"
                       aria-label={`Eliminar tarifa ${t.name}`}
-                      onClick={async () => {
-                        await carrierBillingService.deleteTariff(t.id, activeCompanyId);
-                        toast.success('Tarifa eliminada.');
-                        await loadAll();
-                      }}
+                      title={`Eliminar tarifa ${t.name}`}
+                      onClick={() => setDeleteTariffModal(t)}
                       className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-xl border border-slate-200 dark:border-slate-700 text-red-600 hover:bg-red-50 cursor-pointer"
                     >
                       <Trash2 className="w-4 h-4" />
@@ -1932,6 +1967,44 @@ export default function CarrierBillingPage() {
             : ''
         }
         confirmLabel="Confirmar y emitir"
+        cancelLabel="Cancelar"
+        isLoading={busyAction}
+      />
+
+      {/* MODAL DE PLATAFORMA: CONFIRMAR ENVÍO DE BORRADOR A HOLDED */}
+      <ConfirmModal
+        isOpen={Boolean(holdedSyncModalInvoice)}
+        onClose={() => setHoldedSyncModalInvoice(null)}
+        onConfirm={handleConfirmSyncHolded}
+        variant="warning"
+        title={
+          holdedSyncModalInvoice
+            ? `Enviar borrador ${holdedSyncModalInvoice.invoice_number} a Holded`
+            : 'Sincronizar borrador con Holded'
+        }
+        message={
+          holdedSyncModalInvoice
+            ? `Se enviará ${holdedSyncModalInvoice.invoice_number} a tu cuenta de Holded como BORRADOR (approveDoc: false), sin emisión fiscal automática ni envío a la AEAT hasta tu revisión manual en Holded.${holdedSyncModalInvoice.is_test_mode ? ' Esta factura está marcada en Modo Prueba: confirma que tu API Key de Holded corresponde a un entorno de pruebas/sandbox.' : ''}`
+            : ''
+        }
+        confirmLabel="Enviar borrador a Holded"
+        cancelLabel="Cancelar"
+        isLoading={busyAction}
+      />
+
+      {/* MODAL DE PLATAFORMA: CONFIRMAR ELIMINACIÓN DE TARIFA */}
+      <ConfirmModal
+        isOpen={Boolean(deleteTariffModal)}
+        onClose={() => setDeleteTariffModal(null)}
+        onConfirm={handleConfirmDeleteTariff}
+        variant="danger"
+        title="Eliminar tarifa de transporte"
+        message={
+          deleteTariffModal
+            ? `¿Seguro que quieres eliminar la tarifa «${deleteTariffModal.name}» (${deleteTariffModal.payer_name})? Las facturas o servicios ya valorados conservarán sus importes intactos.`
+            : ''
+        }
+        confirmLabel="Sí, eliminar tarifa"
         cancelLabel="Cancelar"
         isLoading={busyAction}
       />

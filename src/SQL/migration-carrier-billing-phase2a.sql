@@ -199,7 +199,8 @@ BEGIN
         EXECUTE format('DROP POLICY IF EXISTS "%s_tenant_select" ON public.%I', tbl, tbl);
         EXECUTE format(
             'CREATE POLICY "%s_tenant_select" ON public.%I FOR SELECT USING (
-                EXISTS (
+                public.is_admin()
+                OR EXISTS (
                     SELECT 1 FROM public.companies c
                     WHERE c.id = %I.company_id
                       AND (
@@ -217,7 +218,8 @@ BEGIN
         EXECUTE format('DROP POLICY IF EXISTS "%s_tenant_write" ON public.%I', tbl, tbl);
         EXECUTE format(
             'CREATE POLICY "%s_tenant_write" ON public.%I FOR ALL USING (
-                EXISTS (
+                public.is_admin()
+                OR EXISTS (
                     SELECT 1 FROM public.companies c
                     WHERE c.id = %I.company_id
                       AND (
@@ -231,7 +233,8 @@ BEGIN
                       )
                 )
             ) WITH CHECK (
-                EXISTS (
+                public.is_admin()
+                OR EXISTS (
                     SELECT 1 FROM public.companies c
                     WHERE c.id = %I.company_id
                       AND (
