@@ -29,6 +29,28 @@ function formatMoney(amount: number): string {
   return `${safe.toFixed(2).replace('.', ',')} EUR`;
 }
 
+/**
+ * Normaliza caracteres Unicode fuera de WinAnsi (ISO-8859-1) para evitar que
+ * jsPDF con fuente Helvetica cambie a codificación UTF-16 espaciada y rompa los anchos.
+ */
+export function sanitizePdfText(value?: string | null): string {
+  if (!value) return '';
+  return String(value)
+    .replace(/→/g, '->')
+    .replace(/←/g, '<-')
+    .replace(/↔/g, '<->')
+    .replace(/[—–]/g, '-')
+    .replace(/•/g, '-')
+    .replace(/€/g, 'EUR')
+    .replace(/×/g, 'x')
+    .replace(/…/g, '...')
+    .replace(/[“”]/g, '"')
+    .replace(/[‘’]/g, "'")
+    .replace(/[^\u0020-\u00FF]/g, ' ')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}
+
 export function buildCarrierInvoiceFilename(invoice: CarrierInvoice): string {
   const safeNum = (invoice.invoice_number || 'BORRADOR').replace(/[^A-Za-z0-9_-]/g, '_');
   const prefix = invoice.invoice_type === 'rectificativa' ? 'Rectificativa' : 'Factura';
@@ -72,16 +94,16 @@ export function generateCarrierInvoicePDF(invoice: CarrierInvoice): jsPDF {
       : 'FACTURA DE SERVICIOS DE TRANSPORTE';
 
   const subtitle = isDraftOrTest
-    ? 'DOCUMENTO DE PRUEBA / BORRADOR NO FISCAL — SIN ENVÍO AEAT NI VALIDEZ TRIBUTARIA'
+    ? 'DOCUMENTO DE PRUEBA / BORRADOR NO FISCAL - SIN ENVÍO AEAT NI VALIDEZ TRIBUTARIA'
     : 'RD 1619/2012 · Ley 15/2009 art. 41 · Conservación mercantil 6 años (Art. 30 CCom)';
 
   let yPos = drawDocumentHeader(doc, {
-    title,
-    subtitle,
+    title: sanitizePdfText(title),
+    subtitle: sanitizePdfText(subtitle),
     refLabel: isRectificative ? 'Nº RECTIFICATIVA' : 'Nº FACTURA',
-    refValue: invoice.invoice_number || 'BORRADOR',
-    versionText: invoice.is_test_mode ? 'MODO PRUEBA' : `SERIE ${invoice.series || 'F'}`,
-    statusText: (invoice.invoice_status || 'borrador').toUpperCase(),
+    refValue: sanitizePdfText(invoice.invoice_number || 'BORRADOR'),
+    versionText: invoice.is_test_mode ? 'MODO PRUEBA' : `SERIE ${sanitizePdfText(invoice.series || 'F')}`,
+    statusText: sanitizePdfText((invoice.invoice_status || 'borrador').toUpperCase()),
     statusTone: isDraftOrTest ? 'warning' : 'success',
   });
 
@@ -94,7 +116,7 @@ export function generateCarrierInvoicePDF(invoice: CarrierInvoice): jsPDF {
     doc.setFontSize(8);
     setText(doc, [146, 64, 14]);
     doc.text(
-      'AVISO: BORRADOR / MODO PRUEBA — Este documento no ha sido remitido a la AEAT/SIF ni genera cargo real.',
+      'AVISO: BORRADOR / MODO PRUEBA - Este documento no ha sido remitido a la AEAT/SIF ni genera cargo real.',
       marginX + 3,
       yPos + 5.7
     );
@@ -109,13 +131,13 @@ export function generateCarrierInvoicePDF(invoice: CarrierInvoice): jsPDF {
     doc.setFontSize(8);
     setText(doc, [153, 27, 27]);
     doc.text(
-      `Rectifica a factura original: ${invoice.rectifies_invoice_number || 'N/A'}`,
+      sanitizePdfText(`Rectifica a factura original: ${invoice.rectifies_invoice_number || 'N/A'}`),
       marginX + 3,
       yPos + 4.5
     );
     doc.setFont('helvetica', 'normal');
     doc.text(
-      fitText(doc, `Motivo: ${invoice.rectification_reason || 'No especificado'}`, contentW - 6),
+      fitText(doc, sanitizePdfText(`Motivo: ${invoice.rectification_reason || 'No especificado'}`), contentW - 6),
       marginX + 3,
       yPos + 8.8
     );
@@ -141,17 +163,17 @@ export function generateCarrierInvoicePDF(invoice: CarrierInvoice): jsPDF {
     {
       title: 'Emisor (Transportista)',
       rows: [
-        { label: 'Razón Social', value: invoice.issuer_name || '-', boldValue: true },
-        { label: 'NIF / CIF', value: invoice.issuer_nif || '-' },
-        { label: 'Domicilio', value: invoice.issuer_address || 'No consignado' },
+        { label: 'Razón Social', value: sanitizePdfText(invoice.issuer_name) || '-', boldValue: true },
+        { label: 'NIF / CIF', value: sanitizePdfText(invoice.issuer_nif) || '-' },
+        { label: 'Domicilio', value: sanitizePdfText(invoice.issuer_address) || 'No consignado' },
       ],
     },
     {
       title: 'Cliente Pagador',
       rows: [
-        { label: 'Razón Social', value: invoice.payer_name || '-', boldValue: true },
-        { label: 'NIF / CIF', value: invoice.payer_nif || '-' },
-        { label: 'Domicilio', value: invoice.payer_address || 'No consignado' },
+        { label: 'Razón Social', value: sanitizePdfText(invoice.payer_name) || '-', boldValue: true },
+        { label: 'NIF / CIF', value: sanitizePdfText(invoice.payer_nif) || '-' },
+        { label: 'Domicilio', value: sanitizePdfText(invoice.payer_address) || 'No consignado' },
       ],
     },
     yPos,
@@ -162,10 +184,11 @@ export function generateCarrierInvoicePDF(invoice: CarrierInvoice): jsPDF {
   yPos = drawSectionHeader(doc, '2. Detalle de Servicios y Conceptos Facturados', yPos);
 
   const colRefX = marginX + 2;
-  const colDescX = marginX + 32;
-  const colQtyX = marginX + 108;
-  const colPriceX = marginX + 123;
-  const colVatX = marginX + 146;
+  const colDescX = marginX + 31;
+  const descMaxW = 67;
+  const colQtyX = marginX + 111;
+  const colPriceX = marginX + 138;
+  const colVatX = marginX + 153;
   const colTotalX = marginX + contentW - 2;
 
   setFill(doc, PDF_COLORS.inkPrimary);
@@ -176,8 +199,8 @@ export function generateCarrierInvoicePDF(invoice: CarrierInvoice): jsPDF {
   doc.text('Servicio', colRefX, yPos + 4.8);
   doc.text('Concepto / Descripción', colDescX, yPos + 4.8);
   doc.text('Cant.', colQtyX, yPos + 4.8, { align: 'right' });
-  doc.text('P. Unit.', colPriceX + 12, yPos + 4.8, { align: 'right' });
-  doc.text('IVA %', colVatX + 8, yPos + 4.8, { align: 'right' });
+  doc.text('P. Unit.', colPriceX, yPos + 4.8, { align: 'right' });
+  doc.text('IVA %', colVatX, yPos + 4.8, { align: 'right' });
   doc.text('Base', colTotalX, yPos + 4.8, { align: 'right' });
   yPos += 7;
 
@@ -192,31 +215,43 @@ export function generateCarrierInvoicePDF(invoice: CarrierInvoice): jsPDF {
     yPos += 10;
   } else {
     lines.forEach((line, idx) => {
-      yPos = ensurePageSpace(doc, yPos, 10);
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(7.5);
+      const refText = sanitizePdfText(line.service_reference || '-');
+      let rawDesc = sanitizePdfText(line.description || '-');
+      if (line.service_reference && rawDesc.startsWith(`[${line.service_reference}]`)) {
+        rawDesc = rawDesc.slice(`[${line.service_reference}]`.length).trim() || rawDesc;
+      }
+      const wrappedDesc = doc.splitTextToSize(rawDesc, descMaxW) as string[];
+      const rowH = Math.max(7, wrappedDesc.length * 3.8 + 3.2);
+
+      yPos = ensurePageSpace(doc, yPos, rowH + 2);
       if (idx % 2 === 1) {
         setFill(doc, PDF_COLORS.surfaceMuted);
-        doc.rect(marginX, yPos, contentW, 7, 'F');
+        doc.rect(marginX, yPos, contentW, rowH, 'F');
       }
       setDraw(doc, PDF_COLORS.border);
-      doc.line(marginX, yPos + 7, marginX + contentW, yPos + 7);
+      doc.line(marginX, yPos + rowH, marginX + contentW, yPos + rowH);
 
       doc.setFont('helvetica', 'normal');
       doc.setFontSize(7.5);
       setText(doc, PDF_COLORS.inkPrimary);
-      doc.text(fitText(doc, line.service_reference || '-', 28), colRefX, yPos + 4.7);
-      doc.text(fitText(doc, line.description || '-', 68), colDescX, yPos + 4.7);
+      doc.text(fitText(doc, refText, 27), colRefX, yPos + 4.7);
+      wrappedDesc.forEach((descPart, lineIdx) => {
+        doc.text(descPart, colDescX, yPos + 4.7 + lineIdx * 3.8);
+      });
       doc.text(String(Number(line.quantity) || 0), colQtyX, yPos + 4.7, { align: 'right' });
-      doc.text(formatMoney(Number(line.unit_price) || 0), colPriceX + 12, yPos + 4.7, {
+      doc.text(formatMoney(Number(line.unit_price) || 0), colPriceX, yPos + 4.7, {
         align: 'right',
       });
-      doc.text(`${Number(line.vat_rate || 0).toFixed(0)}%`, colVatX + 8, yPos + 4.7, {
+      doc.text(`${Number(line.vat_rate || 0).toFixed(0)}%`, colVatX, yPos + 4.7, {
         align: 'right',
       });
       doc.setFont('helvetica', 'bold');
       doc.text(formatMoney(Number(line.taxable_base) || 0), colTotalX, yPos + 4.7, {
         align: 'right',
       });
-      yPos += 7;
+      yPos += rowH;
     });
     yPos += 4;
   }
@@ -321,8 +356,8 @@ export function generateCarrierInvoicePDF(invoice: CarrierInvoice): jsPDF {
   const syncLine =
     invoice.external_sync_status === 'enviada' && invoice.external_invoice_id
       ? `Sincronización externa (${(invoice.external_provider || 'holded').toUpperCase()}): ENVIADA · ID ${invoice.external_invoice_id}`
-      : `Sincronización externa (SIF / Holded): ${(invoice.external_sync_status || 'no_enviada').toUpperCase()}${invoice.external_sync_error ? ` — ${invoice.external_sync_error}` : ''}`;
-  doc.text(fitText(doc, syncLine, contentW), marginX, yPos + 4);
+      : `Sincronización externa (SIF / Holded): ${(invoice.external_sync_status || 'no_enviada').toUpperCase()}${invoice.external_sync_error ? ` - ${invoice.external_sync_error}` : ''}`;
+  doc.text(fitText(doc, sanitizePdfText(syncLine), contentW), marginX, yPos + 4);
   yPos += 6;
 
   const payments = invoice.payments || [];
@@ -334,15 +369,15 @@ export function generateCarrierInvoicePDF(invoice: CarrierInvoice): jsPDF {
     for (const p of payments) {
       yPos = ensurePageSpace(doc, yPos, 8);
       const sign = p.entry_type === 'devolucion' ? '-' : '+';
-      const pLine = `• ${formatSafeDate(p.payment_date)} | ${p.entry_type.toUpperCase()} | ${sign}${formatMoney(p.amount)} | ${p.method}${p.reference ? ` | Ref: ${p.reference}` : ''}`;
-      doc.text(fitText(doc, pLine, contentW), marginX + 2, yPos + 3.5);
+      const pLine = `- ${formatSafeDate(p.payment_date)} | ${p.entry_type.toUpperCase()} | ${sign}${formatMoney(p.amount)} | ${p.method}${p.reference ? ` | Ref: ${p.reference}` : ''}`;
+      doc.text(fitText(doc, sanitizePdfText(pLine), contentW), marginX + 2, yPos + 3.5);
       yPos += 5;
     }
   }
 
   drawPageFooters(doc, {
-    legalText: `ResiGest 360 · ${invoice.invoice_number} · Conservación mínima 6 años (Art. 30 CCom)`,
-    rightText: isDraftOrTest ? 'MODO PRUEBA — NO FISCAL' : 'RD 1619/2012',
+    legalText: sanitizePdfText(`ResiGest 360 · ${invoice.invoice_number} · Conservación mínima 6 años (Art. 30 CCom)`),
+    rightText: isDraftOrTest ? 'MODO PRUEBA - NO FISCAL' : 'RD 1619/2012',
   });
 
   return doc;

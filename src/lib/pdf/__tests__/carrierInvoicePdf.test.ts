@@ -1,6 +1,7 @@
 import {
   buildCarrierInvoiceFilename,
   generateCarrierInvoicePDF,
+  sanitizePdfText,
 } from '../carrierInvoicePdf';
 import type { CarrierInvoice } from '@/types/carrierBilling';
 
@@ -226,5 +227,36 @@ describe('carrierInvoicePdf (Fase 2B — PDF de Facturas y Rectificativas)', () 
       })
     );
     expect(noLinesDoc.output('arraybuffer').byteLength).toBeGreaterThan(1000);
+  });
+
+  it('normaliza caracteres Unicode (flechas →, guiones —, €) y evita solapamientos en descripciones largas', () => {
+    expect(sanitizePdfText('Transporte Amurrio → Hellín — 22,01 € × 1…')).toBe(
+      'Transporte Amurrio -> Hellín - 22,01 EUR x 1...'
+    );
+    expect(sanitizePdfText(null)).toBe('');
+
+    const doc = generateCarrierInvoicePDF(
+      makeInvoice({
+        lines: [
+          {
+            id: 1,
+            invoice_id: 101,
+            service_type: 'deca',
+            service_id: 23,
+            service_reference: 'DECA-2026-00023',
+            category: 'servicio_base',
+            description: '[DECA-2026-00023] Transporte Amurrio → Hellín (chatarra metálica industrial 78 kg)',
+            quantity: 1,
+            unit_price: 22.01,
+            discount_pct: 0,
+            vat_rate: 21,
+            taxable_base: 22.01,
+            vat_amount: 4.62,
+            line_total: 26.63,
+          },
+        ],
+      })
+    );
+    expect(doc.output('arraybuffer').byteLength).toBeGreaterThan(1000);
   });
 });
