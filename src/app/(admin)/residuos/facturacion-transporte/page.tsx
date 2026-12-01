@@ -291,6 +291,12 @@ export default function CarrierBillingPage() {
     (b) => b.billing_status === 'lista_para_facturar' && !b.active_invoice_id
   ).length;
   const draftInvoicesCount = invoices.filter((i) => i.invoice_status === 'borrador').length;
+  const collectedTotal = invoices
+    .filter((i) => i.invoice_status === 'emitida')
+    .reduce((acc, i) => acc + (Number(i.paid_amount) || 0), 0);
+  const collectedInvoicesCount = invoices.filter(
+    (i) => i.invoice_status === 'emitida' && (i.collection_status === 'cobrada' || i.collection_status === 'parcial')
+  ).length;
   const pendingCollectionTotal = invoices
     .filter((i) => i.invoice_status === 'emitida')
     .reduce((acc, i) => acc + (Number(i.pending_amount) || 0), 0);
@@ -713,7 +719,7 @@ export default function CarrierBillingPage() {
       </div>
 
       {/* KPIs principales */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3">
         <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
           <span className="text-[11px] font-semibold uppercase text-slate-500">Listos para facturar</span>
           <p className="text-2xl font-extrabold text-brand-600 dark:text-brand-400 mt-1">
@@ -727,6 +733,17 @@ export default function CarrierBillingPage() {
             {draftInvoicesCount}
           </p>
           <span className="text-[11px] text-slate-500">Pendientes de revisión humana</span>
+        </div>
+        <div className="rounded-2xl border border-emerald-200/80 dark:border-emerald-900/50 bg-emerald-50/40 dark:bg-emerald-950/20 p-4">
+          <span className="text-[11px] font-semibold uppercase text-emerald-700 dark:text-emerald-400">
+            Total cobrado
+          </span>
+          <p className="text-2xl font-extrabold text-emerald-700 dark:text-emerald-400 mt-1">
+            {formatEuro(collectedTotal)}
+          </p>
+          <span className="text-[11px] text-slate-500">
+            {collectedInvoicesCount} factura(s) cobradas o parciales
+          </span>
         </div>
         <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
           <span className="text-[11px] font-semibold uppercase text-slate-500">Pendiente de cobro</span>
