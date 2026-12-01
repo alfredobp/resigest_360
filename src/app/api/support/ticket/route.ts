@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { randomInt } from 'crypto';
 import { createClient } from '@/lib/supabase/server';
 import { sendSupportTicketEmails, type EmailAttachment } from '@/services/emailService';
+import { getActiveCompanyCookie, resolveTenantContext } from '@/services/tenantContextService';
 import {
   SUPPORT_ATTACHMENT_MAX_FILES,
   stripJpegMetadata,
@@ -14,46 +15,61 @@ async function verifyServiceOwnership(
   supabase: any,
   userId: string,
   serviceType?: 'deca' | 'di' | 'vehiculo' | 'otro',
-  serviceId?: number
+  serviceId?: number,
+  cookieHeader?: string
 ): Promise<{ allowed: boolean; resolvedReference?: string }> {
   if (!serviceType || !serviceId || serviceType === 'otro' || typeof supabase?.from !== 'function') {
     return { allowed: true };
   }
 
-  if (serviceType === 'deca') {
-    const { data } = await supabase
-      .from('deca_documents')
-      .select('id, numero_deca, user_id')
-      .eq('id', serviceId)
-      .eq('user_id', userId)
-      .maybeSingle();
-    if (!data) return { allowed: false };
-    return { allowed: true, resolvedReference: data.numero_deca };
+  const tableConfig =
+    serviceType === 'deca'
+      ? { table: 'deca_documents', refCol: 'numero_deca' }
+      : serviceType === 'di'
+        ? { table: 'identification_documents', refCol: 'numero_documento' }
+        : serviceType === 'vehiculo'
+          ? { table: 'carrier_vehicles', refCol: 'matricula' }
+          : null;
+
+  if (!tableConfig) {
+    return { allowed: true };
   }
 
-  if (serviceType === 'di') {
-    const { data } = await supabase
-      .from('identification_documents')
-      .select('id, numero_documento, user_id')
-      .eq('id', serviceId)
-      .eq('user_id', userId)
-      .maybeSingle();
-    if (!data) return { allowed: false };
-    return { allowed: true, resolvedReference: data.numero_documento };
+  // 1. Comprobación directa por propietario (user_id)
+  const { data: ownRow } = await supabase
+    .from(tableConfig.table)
+    .select(`id, ${tableConfig.refCol}, user_id`)
+    .eq('id', serviceId)
+    .eq('user_id', userId)
+    .maybeSingle();
+
+  if (ownRow) {
+    return { allowed: true, resolvedReference: ownRow[tableConfig.refCol] };
   }
 
-  if (serviceType === 'vehiculo') {
-    const { data } = await supabase
-      .from('carrier_vehicles')
-      .select('id, matricula, user_id')
-      .eq('id', serviceId)
-      .eq('user_id', userId)
-      .maybeSingle();
-    if (!data) return { allowed: false };
-    return { allowed: true, resolvedReference: data.matricula };
+  // 2. Comprobación por empresa activa delegada o membresía autorizada (admin / consultor / miembro)
+  const activeCompanyId = getActiveCompanyCookie(cookieHeader || '');
+  if (activeCompanyId) {
+    try {
+      const tenantCtx = await resolveTenantContext(supabase, activeCompanyId);
+      if (tenantCtx && tenantCtx.activeCompanyId === activeCompanyId) {
+        const { data: companyRow } = await supabase
+          .from(tableConfig.table)
+          .select(`id, ${tableConfig.refCol}, company_id`)
+          .eq('id', serviceId)
+          .eq('company_id', activeCompanyId)
+          .maybeSingle();
+
+        if (companyRow) {
+          return { allowed: true, resolvedReference: companyRow[tableConfig.refCol] };
+        }
+      }
+    } catch {
+      // Si falla la resolución delegada, mantener denegación segura
+    }
   }
 
-  return { allowed: true };
+  return { allowed: false };
 }
 
 export async function POST(request: Request) {
@@ -160,8 +176,14 @@ export async function POST(request: Request) {
       clientContext,
     } = parsed.data;
 
-    // Verificar pertenencia del servicio al tenant del usuario (TR-08: nunca referenciar datos ajenos)
-    const ownership = await verifyServiceOwnership(supabase, user.id, serviceType, serviceId);
+    // Verificar pertenencia del servicio al tenant del usuario (TR-08: soporta titular, membresía y delegación)
+    const ownership = await verifyServiceOwnership(
+      supabase,
+      user.id,
+      serviceType,
+      serviceId,
+      request.headers?.get?.('cookie') || ''
+    );
     if (!ownership.allowed) {
       return NextResponse.json(
         { error: 'El servicio seleccionado no pertenece a tu empresa o no está disponible.' },
@@ -191,9 +213,20 @@ export async function POST(request: Request) {
       ...(verifiedAttachments.length > 0 ? { attachments: verifiedAttachments } : {}),
     });
 
+    if (!emailResult.teamResult.success) {
+      console.error(`[TICKET SOPORTE FALLIDO]: ${ticketId}`, emailResult.teamResult.error);
+      return NextResponse.json(
+        {
+          error: `No se pudo entregar el aviso al equipo de soporte (${emailResult.teamResult.error || 'error del proveedor de correo'}). Revisa la configuración de correo en producción.`,
+        },
+        { status: 502 }
+      );
+    }
+
     console.info(`[TICKET SOPORTE CREADO]: ${ticketId} por ${email}`, {
       teamSent: emailResult.teamResult.success,
       userSent: emailResult.userResult.success,
+      simulated: Boolean(emailResult.teamResult.simulated),
       attachments: verifiedAttachments.length,
     });
 
@@ -201,7 +234,10 @@ export async function POST(request: Request) {
       success: true,
       ticketId,
       attachmentsCount: verifiedAttachments.length,
-      message: `Ticket ${ticketId} generado y enviado correctamente. Te hemos enviado un acuse de recibo a tu correo.`,
+      simulated: Boolean(emailResult.teamResult.simulated),
+      message: emailResult.teamResult.simulated
+        ? `Ticket ${ticketId} registrado en modo simulación (falta RESEND_API_KEY en el servidor).`
+        : `Ticket ${ticketId} generado y enviado correctamente. Te hemos enviado un acuse de recibo a tu correo.`,
     });
   } catch (error) {
     console.error('Error al tramitar ticket de soporte:', error);

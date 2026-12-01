@@ -23,6 +23,15 @@ jest.mock('@/services/emailService', () => ({
   sendSupportTicketEmails: jest.fn(),
 }));
 
+const mockResolveTenantContext = jest.fn();
+jest.mock('@/services/tenantContextService', () => {
+  const actual = jest.requireActual('@/services/tenantContextService');
+  return {
+    ...actual,
+    resolveTenantContext: (...args: any[]) => mockResolveTenantContext(...args),
+  };
+});
+
 const makeReq = (body: any) =>
   new Request('http://localhost/api/support/ticket', {
     method: 'POST',
@@ -202,6 +211,55 @@ describe('POST /api/support/ticket', () => {
     }
     const resTooMany = await POST(new Request('http://localhost/api/support/ticket', { method: 'POST', body: fdTooMany }));
     expect(resTooMany.status).toBe(400);
+  });
+
+  it('permite notificar incidencia sobre servicio de empresa activa delegada y devuelve 502 si Resend falla', async () => {
+    const maybeSingleMock = jest
+      .fn()
+      .mockResolvedValueOnce({ data: null }) // no coincide por user_id
+      .mockResolvedValueOnce({ data: { id: 26, numero_deca: 'DECA-2026-00026', company_id: 42 } }); // sí pertenece a empresa delegada 42
+
+    mockFrom.mockReturnValue({
+      select: jest.fn().mockReturnValue({
+        eq: jest.fn().mockReturnValue({
+          eq: jest.fn().mockReturnValue({ maybeSingle: maybeSingleMock }),
+        }),
+      }),
+    });
+    mockResolveTenantContext.mockResolvedValueOnce({ activeCompanyId: 42 });
+
+    const reqDelegated = new Request('http://localhost/api/support/ticket', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        cookie: 'resigest_active_company_id=42',
+      },
+      body: JSON.stringify({
+        name: 'Admin Delegado',
+        email: 'admin@resigest.es',
+        subject: 'Incidencia en DECA-2026-00026',
+        message: 'Probando reporte en empresa delegada.',
+        serviceType: 'deca',
+        serviceId: 26,
+      }),
+    });
+    const resDelegated = await POST(reqDelegated);
+    expect(resDelegated.status).toBe(200);
+
+    // Si falla la entrega real al equipo (Resend 403/500) -> devuelve 502 explícito
+    (sendSupportTicketEmails as jest.Mock).mockResolvedValueOnce({
+      teamResult: { success: false, error: 'Domain not verified in Resend' },
+      userResult: { success: false, error: 'Domain not verified in Resend' },
+    });
+    const resMailErr = await POST(
+      makeReq({
+        name: 'Carlos',
+        email: 'carlos@empresa.es',
+        subject: 'Fallo correo',
+        message: 'Debe devolver 502 si Resend rechaza el envío.',
+      })
+    );
+    expect(resMailErr.status).toBe(502);
   });
 });
 
