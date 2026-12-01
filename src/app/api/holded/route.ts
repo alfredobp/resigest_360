@@ -96,6 +96,28 @@ export async function GET(req: NextRequest) {
                 url = `${HOLDED_API_URL}/contacts/${id}`;
                 break;
             }
+            case 'getInvoice': {
+                const id = searchParams.get('id');
+                if (!id || !SAFE_ID.test(id)) return NextResponse.json({ error: 'ID de factura inválido' }, { status: 400 });
+                url = `${HOLDED_API_URL}/documents/invoice/${id}`;
+                break;
+            }
+            case 'getCreditNote': {
+                const id = searchParams.get('id');
+                if (!id || !SAFE_ID.test(id)) return NextResponse.json({ error: 'ID de rectificativa inválido' }, { status: 400 });
+                url = `${HOLDED_API_URL}/documents/creditnote/${id}`;
+                break;
+            }
+            case 'getInvoicePdf': {
+                const id = searchParams.get('id');
+                const rawType = searchParams.get('docType') || 'invoice';
+                const docType = rawType === 'creditnote' ? 'creditnote' : rawType === 'invoice' ? 'invoice' : null;
+                if (!id || !SAFE_ID.test(id) || !docType) {
+                    return NextResponse.json({ error: 'Parámetros de PDF inválidos' }, { status: 400 });
+                }
+                url = `${HOLDED_API_URL}/documents/${docType}/${id}/pdf`;
+                break;
+            }
             default:
                 return NextResponse.json({ error: 'Acción no válida' }, { status: 400 });
         }
@@ -147,6 +169,17 @@ export async function POST(req: NextRequest) {
             case 'createInvoice':
                 url = `${HOLDED_API_URL}/documents/invoice`;
                 break;
+            case 'createCreditNote':
+                url = `${HOLDED_API_URL}/documents/creditnote`;
+                break;
+            case 'payInvoice': {
+                const invoiceId = searchParams.get('id');
+                if (!invoiceId || !SAFE_ID.test(invoiceId)) {
+                    return NextResponse.json({ error: 'ID de factura inválido' }, { status: 400 });
+                }
+                url = `${HOLDED_API_URL}/documents/invoice/${invoiceId}/pay`;
+                break;
+            }
             case 'createRecurringInvoice':
                 url = `${HOLDED_API_URL}/recurringinvoices`;
                 break;

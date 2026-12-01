@@ -176,7 +176,109 @@ export const holdedService = {
             console.error('Holded Service Error (createRecurringInvoice):', error);
             throw error;
         }
-    }
+    },
+
+    /**
+     * Fase 2B: Envía un borrador de factura a Holded usando la API Key resuelta en servidor.
+     * Por defecto fuerza approveDoc=false para exigir revisión humana antes de emisión fiscal SIF/VERI*FACTU.
+     */
+    async createDraftInvoice(invoiceData: Record<string, unknown>) {
+        const safePayload = {
+            ...invoiceData,
+            approveDoc: Boolean(invoiceData.approveDoc ?? false),
+        };
+        const response = await fetch('/api/holded?action=createInvoice', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+            },
+            body: JSON.stringify(safePayload),
+        });
+        const result = await response.json();
+        if (!response.ok) {
+            throw new Error(result?.error || result?.info || 'Error al sincronizar borrador de factura en Holded');
+        }
+        return result;
+    },
+
+    /**
+     * Fase 2B: Envía una factura rectificativa (credit note) a Holded como borrador por defecto.
+     */
+    async createCreditNote(creditNoteData: Record<string, unknown>) {
+        const safePayload = {
+            ...creditNoteData,
+            approveDoc: Boolean(creditNoteData.approveDoc ?? false),
+        };
+        const response = await fetch('/api/holded?action=createCreditNote', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+            },
+            body: JSON.stringify(safePayload),
+        });
+        const result = await response.json();
+        if (!response.ok) {
+            throw new Error(result?.error || result?.info || 'Error al sincronizar rectificativa en Holded');
+        }
+        return result;
+    },
+
+    /**
+     * Fase 2B: Consulta el estado actual de una factura o rectificativa en Holded.
+     */
+    async getDocument(documentId: string, docType: 'invoice' | 'creditnote' = 'invoice') {
+        if (!documentId?.trim()) {
+            throw new Error('ID de documento de Holded obligatorio');
+        }
+        const action = docType === 'creditnote' ? 'getCreditNote' : 'getInvoice';
+        const response = await fetch(`/api/holded?action=${action}&id=${encodeURIComponent(documentId.trim())}`);
+        const result = await response.json();
+        if (!response.ok) {
+            throw new Error(result?.error || 'Error al consultar documento en Holded');
+        }
+        return result;
+    },
+
+    /**
+     * Fase 2B: Obtiene el PDF fiscal (base64) de un documento emitido en Holded.
+     */
+    async getDocumentPdf(documentId: string, docType: 'invoice' | 'creditnote' = 'invoice') {
+        if (!documentId?.trim()) {
+            throw new Error('ID de documento de Holded obligatorio');
+        }
+        const response = await fetch(
+            `/api/holded?action=getInvoicePdf&id=${encodeURIComponent(documentId.trim())}&docType=${docType}`
+        );
+        const result = await response.json();
+        if (!response.ok) {
+            throw new Error(result?.error || 'Error al descargar PDF fiscal de Holded');
+        }
+        return result;
+    },
+
+    /**
+     * Fase 2B: Registra un cobro en Holded vinculado a una factura existente.
+     */
+    async payInvoice(
+        invoiceId: string,
+        payment: { date: number; amount: number; desc?: string }
+    ) {
+        if (!invoiceId?.trim()) {
+            throw new Error('ID de factura de Holded obligatorio');
+        }
+        const response = await fetch(`/api/holded?action=payInvoice&id=${encodeURIComponent(invoiceId.trim())}`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+            },
+            body: JSON.stringify(payment),
+        });
+        const result = await response.json();
+        if (!response.ok) {
+            throw new Error(result?.error || 'Error al registrar cobro en Holded');
+        }
+        return result;
+    },
 };
 
 export default holdedService;

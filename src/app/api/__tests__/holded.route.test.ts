@@ -149,4 +149,26 @@ describe('/api/holded', () => {
     expect(res.status).toBe(400);
     expect(global.fetch).not.toHaveBeenCalled();
   });
+
+  it('Fase 2B: soporta getInvoice, getCreditNote, getInvoicePdf, createCreditNote y payInvoice con validación de IDs', async () => {
+    expect((await GET(req('http://x/api/holded?action=getInvoice&id=inv-1'))).status).toBe(200);
+    expect((await GET(req('http://x/api/holded?action=getInvoice&id=../bad'))).status).toBe(400);
+
+    expect((await GET(req('http://x/api/holded?action=getCreditNote&id=cn-1'))).status).toBe(200);
+    expect((await GET(req('http://x/api/holded?action=getCreditNote'))).status).toBe(400);
+
+    expect((await GET(req('http://x/api/holded?action=getInvoicePdf&id=inv-1&docType=invoice'))).status).toBe(200);
+    expect((await GET(req('http://x/api/holded?action=getInvoicePdf&id=cn-1&docType=creditnote'))).status).toBe(200);
+    expect((await GET(req('http://x/api/holded?action=getInvoicePdf&id=inv-1&docType=evil'))).status).toBe(400);
+
+    expect(
+      (await POST(req('http://x/api/holded?action=createCreditNote', { method: 'POST', body: '{"approveDoc":false}' }))).status
+    ).toBe(200);
+    expect(
+      (await POST(req('http://x/api/holded?action=payInvoice&id=inv-1', { method: 'POST', body: '{"amount":50}' }))).status
+    ).toBe(200);
+    expect(
+      (await POST(req('http://x/api/holded?action=payInvoice&id=a/b', { method: 'POST', body: '{"amount":50}' }))).status
+    ).toBe(400);
+  });
 });

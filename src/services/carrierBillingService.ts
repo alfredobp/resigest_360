@@ -6,7 +6,10 @@
 
 import { createClient } from '@/lib/supabase/client';
 import { applyTenantScope, getActiveCompanyCookie } from '@/services/tenantContextService';
+import { auditService } from '@/services/auditService';
+import { holdedService } from '@/services/holdedService';
 import {
+  buildHoldedPayloadFromCarrierInvoice,
   calculateBillingTotals,
   calculateLineTotals,
   computeDueDate,
@@ -685,6 +688,104 @@ export const carrierBillingService = {
       throw new Error(`Error al actualizar estado de sincronización externa: ${error.message}`);
     }
     return data as CarrierInvoice;
+  },
+
+  /**
+   * Fase 2B: Sincroniza una factura o rectificativa con Holded como BORRADOR (approveDoc: false)
+   * para revisión humana y emisión SIF/VERI*FACTU delegada.
+   * - Nunca duplica si ya figura enviada con external_invoice_id.
+   * - Bloquea envío en modo prueba salvo confirmación explícita de sandbox (allowTestModeSync).
+   * - Cualquier fallo de red o API queda en external_sync_status='error', nunca en 'enviada'.
+   */
+  async syncInvoiceWithHolded(
+    invoiceId: number,
+    options?: {
+      companyId?: number | null;
+      allowTestModeSync?: boolean;
+    }
+  ): Promise<CarrierInvoice> {
+    await requireUser();
+    const scopedCompanyId = resolveCompanyId(options?.companyId);
+
+    const { data: invoice, error: fetchErr } = await supabase
+      .from('carrier_invoices')
+      .select('*, lines:carrier_invoice_lines(*), payments:carrier_invoice_payments(*)')
+      .eq('id', invoiceId)
+      .eq('company_id', scopedCompanyId)
+      .maybeSingle();
+
+    if (fetchErr || !invoice) {
+      throw new Error('Factura no encontrada en la empresa activa.');
+    }
+
+    const typedInvoice = invoice as CarrierInvoice;
+    if (typedInvoice.invoice_status === 'borrador' || typedInvoice.invoice_status === 'anulada') {
+      throw new Error('Revisa y emite primero la factura en ResiGest 360 antes de sincronizarla con Holded.');
+    }
+    if (typedInvoice.is_test_mode && !options?.allowTestModeSync) {
+      throw new Error(
+        'La factura está marcada en Modo Prueba. Confirma el envío a entorno sandbox de Holded para continuar.'
+      );
+    }
+    if (typedInvoice.external_sync_status === 'enviada' && typedInvoice.external_invoice_id) {
+      return typedInvoice;
+    }
+
+    const payload = buildHoldedPayloadFromCarrierInvoice(typedInvoice, { approveDoc: false });
+
+    try {
+      const response =
+        typedInvoice.invoice_type === 'rectificativa'
+          ? await holdedService.createCreditNote(payload as unknown as Record<string, unknown>)
+          : await holdedService.createDraftInvoice(payload as unknown as Record<string, unknown>);
+
+      const externalId = String(response?.id || response?.invoiceId || '').trim();
+      if (!externalId) {
+        throw new Error('Holded no devolvió un identificador válido para el documento creado.');
+      }
+
+      const updated = await this.recordExternalSyncResult(
+        invoiceId,
+        {
+          provider: 'holded',
+          status: 'enviada',
+          externalInvoiceId: externalId,
+        },
+        scopedCompanyId
+      );
+
+      await auditService.logAction({
+        company_id: scopedCompanyId,
+        entidad: 'integracion_holded',
+        entidad_id: invoiceId,
+        accion: 'sincronizar_holded',
+        detalles: {
+          invoice_number: typedInvoice.invoice_number,
+          invoice_type: typedInvoice.invoice_type,
+          external_invoice_id: externalId,
+          approve_doc: false,
+          is_test_mode: typedInvoice.is_test_mode,
+        },
+      });
+
+      return updated;
+    } catch (err: any) {
+      const message = err?.message || 'Error al sincronizar documento con Holded.';
+      try {
+        await this.recordExternalSyncResult(
+          invoiceId,
+          {
+            provider: 'holded',
+            status: 'error',
+            errorMessage: message,
+          },
+          scopedCompanyId
+        );
+      } catch {
+        // Preservar el error original si falla la persistencia del estado de error
+      }
+      throw new Error(message);
+    }
   },
 
   // ============================================================================

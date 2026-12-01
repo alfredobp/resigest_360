@@ -17,6 +17,22 @@ jest.mock('@/services/tenantContextService', () => ({
   getActiveCompanyCookie: jest.fn(() => 10),
 }));
 
+const mockHoldedCreateDraft = jest.fn();
+const mockHoldedCreateCreditNote = jest.fn();
+jest.mock('@/services/holdedService', () => ({
+  holdedService: {
+    createDraftInvoice: (...args: any[]) => mockHoldedCreateDraft(...args),
+    createCreditNote: (...args: any[]) => mockHoldedCreateCreditNote(...args),
+  },
+}));
+
+const mockAuditLogAction = jest.fn().mockResolvedValue(null);
+jest.mock('@/services/auditService', () => ({
+  auditService: {
+    logAction: (...args: any[]) => mockAuditLogAction(...args),
+  },
+}));
+
 import { carrierBillingService } from '../carrierBillingService';
 
 const makeChain = (resolvedData: any, error: any = null) => {
@@ -744,5 +760,108 @@ describe('carrierBillingService (Fase 2A — 8 comprobaciones de aceptación del
         10
       )
     ).rejects.toThrow('balance upd err');
+  });
+
+  it('Fase 2B: syncInvoiceWithHolded protege modo prueba, evita duplicados, envía borradores/rectificativas y registra fallos en error', async () => {
+    // 1. Factura inexistente
+    mockSupabase.from.mockReturnValueOnce(makeChain(null));
+    await expect(carrierBillingService.syncInvoiceWithHolded(999, { companyId: 10 })).rejects.toThrow(
+      'Factura no encontrada'
+    );
+
+    // 2. Factura en borrador -> rechazada antes de sincronizar
+    mockSupabase.from.mockReturnValueOnce(
+      makeChain({ id: 70, invoice_status: 'borrador', is_test_mode: false })
+    );
+    await expect(carrierBillingService.syncInvoiceWithHolded(70, { companyId: 10 })).rejects.toThrow(
+      'Revisa y emite primero'
+    );
+
+    // 3. Factura en modo prueba sin autorización explícita -> bloqueada
+    mockSupabase.from.mockReturnValueOnce(
+      makeChain({ id: 71, invoice_status: 'emitida', is_test_mode: true })
+    );
+    await expect(carrierBillingService.syncInvoiceWithHolded(71, { companyId: 10 })).rejects.toThrow(
+      'Modo Prueba'
+    );
+
+    // 4. Factura ya enviada con external_invoice_id -> idempotente, no reenvía a Holded
+    mockSupabase.from.mockReturnValueOnce(
+      makeChain({
+        id: 72,
+        invoice_status: 'emitida',
+        is_test_mode: false,
+        external_sync_status: 'enviada',
+        external_invoice_id: 'hld-existing',
+      })
+    );
+    const idemp = await carrierBillingService.syncInvoiceWithHolded(72, { companyId: 10 });
+    expect(idemp.external_invoice_id).toBe('hld-existing');
+    expect(mockHoldedCreateDraft).not.toHaveBeenCalled();
+
+    // 5. Éxito con factura ordinaria (approveDoc=false) + auditoría
+    const issuedInv = {
+      id: 73,
+      invoice_number: 'F-2026-00073',
+      invoice_type: 'individual',
+      invoice_status: 'emitida',
+      issue_date: '2026-12-01',
+      due_date: '2026-12-31',
+      payer_name: 'Cliente Sur',
+      payer_nif: 'B11223344',
+      taxable_base: 100,
+      vat_amount: 21,
+      total_amount: 121,
+      is_test_mode: true,
+      external_sync_status: 'no_enviada',
+      lines: [],
+    };
+    mockHoldedCreateDraft.mockResolvedValueOnce({ id: 'hld-73' });
+    mockSupabase.from
+      .mockReturnValueOnce(makeChain(issuedInv))
+      .mockReturnValueOnce(
+        makeChain({ ...issuedInv, external_sync_status: 'enviada', external_invoice_id: 'hld-73' })
+      );
+
+    const synced = await carrierBillingService.syncInvoiceWithHolded(73, {
+      companyId: 10,
+      allowTestModeSync: true,
+    });
+    expect(synced.external_invoice_id).toBe('hld-73');
+    expect(mockHoldedCreateDraft).toHaveBeenCalledWith(expect.objectContaining({ approveDoc: false }));
+    expect(mockAuditLogAction).toHaveBeenCalledWith(
+      expect.objectContaining({ entidad: 'integracion_holded', accion: 'sincronizar_holded' })
+    );
+
+    // 6. Éxito con factura rectificativa -> usa createCreditNote
+    const rectInv = {
+      ...issuedInv,
+      id: 74,
+      invoice_number: 'R-2026-00001',
+      invoice_type: 'rectificativa',
+      is_test_mode: false,
+    };
+    mockHoldedCreateCreditNote.mockResolvedValueOnce({ invoiceId: 'hld-cn-74' });
+    mockSupabase.from
+      .mockReturnValueOnce(makeChain(rectInv))
+      .mockReturnValueOnce(
+        makeChain({ ...rectInv, external_sync_status: 'enviada', external_invoice_id: 'hld-cn-74' })
+      );
+    const syncedRect = await carrierBillingService.syncInvoiceWithHolded(74, { companyId: 10 });
+    expect(syncedRect.external_invoice_id).toBe('hld-cn-74');
+
+    // 7. Fallo de Holded o respuesta sin ID -> persiste estado 'error' y relanza
+    mockHoldedCreateDraft.mockResolvedValueOnce({});
+    const errUpdateChain = makeChain({ ...issuedInv, external_sync_status: 'error' });
+    mockSupabase.from
+      .mockReturnValueOnce(makeChain({ ...issuedInv, is_test_mode: false }))
+      .mockReturnValueOnce(errUpdateChain);
+
+    await expect(
+      carrierBillingService.syncInvoiceWithHolded(73, { companyId: 10 })
+    ).rejects.toThrow('identificador válido');
+    expect(errUpdateChain.update).toHaveBeenCalledWith(
+      expect.objectContaining({ external_sync_status: 'error', external_invoice_id: null })
+    );
   });
 });

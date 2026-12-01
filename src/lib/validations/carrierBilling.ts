@@ -467,3 +467,303 @@ export function buildInvoicesCsvExport(invoices: CarrierInvoice[]): string {
 
   return [headers.join(';'), ...rows].join('\n');
 }
+
+/**
+ * Exportación CSV de líneas conciliadas servicio <-> factura (Art. 30 CCom).
+ */
+export function buildInvoiceLinesCsvExport(invoices: CarrierInvoice[]): string {
+  const headers = [
+    'NumeroFactura',
+    'FechaEmision',
+    'TipoServicio',
+    'ReferenciaServicio',
+    'Categoria',
+    'Descripcion',
+    'Cantidad',
+    'PrecioUnitario',
+    'DescuentoPct',
+    'TipoIVA',
+    'BaseImponible',
+    'CuotaIVA',
+    'TotalLinea',
+  ];
+
+  const rows: string[] = [];
+  for (const inv of invoices) {
+    for (const line of inv.lines || []) {
+      rows.push(
+        [
+          inv.invoice_number,
+          inv.issue_date,
+          line.service_type || '',
+          line.service_reference || '',
+          line.category,
+          line.description,
+          Number(line.quantity).toFixed(3),
+          Number(line.unit_price).toFixed(2),
+          Number(line.discount_pct || 0).toFixed(2),
+          Number(line.vat_rate).toFixed(2),
+          Number(line.taxable_base).toFixed(2),
+          Number(line.vat_amount).toFixed(2),
+          Number(line.line_total).toFixed(2),
+        ]
+          .map(escapeCsvCell)
+          .join(';')
+      );
+    }
+  }
+
+  return [headers.join(';'), ...rows].join('\n');
+}
+
+/**
+ * Exportación CSV del libro inmutable de cobros, devoluciones y ajustes (Art. 30 CCom).
+ */
+export function buildPaymentsCsvExport(invoices: CarrierInvoice[]): string {
+  const headers = [
+    'NumeroFactura',
+    'ClientePagador',
+    'ClienteNIF',
+    'TipoMovimiento',
+    'FechaMovimiento',
+    'Importe',
+    'Metodo',
+    'Referencia',
+    'EvidenciaNota',
+    'ModoPrueba',
+    'RegistradoPor',
+  ];
+
+  const rows: string[] = [];
+  for (const inv of invoices) {
+    for (const pay of inv.payments || []) {
+      rows.push(
+        [
+          inv.invoice_number,
+          inv.payer_name,
+          inv.payer_nif,
+          pay.entry_type,
+          pay.payment_date,
+          Number(pay.amount).toFixed(2),
+          pay.method,
+          pay.reference || '',
+          pay.evidence_note || '',
+          pay.is_test_mode ? 'SI' : 'NO',
+          pay.created_by_email || '',
+        ]
+          .map(escapeCsvCell)
+          .join(';')
+      );
+    }
+  }
+
+  return [headers.join(';'), ...rows].join('\n');
+}
+
+export interface ConservationManifest {
+  schema_version: 'resigest-carrier-billing-archive-v1';
+  legal_basis: string;
+  minimum_retention_years: 6;
+  generated_at: string;
+  company_name: string;
+  company_nif: string;
+  summary: {
+    total_invoices: number;
+    rectificative_count: number;
+    test_mode_count: number;
+    synced_external_count: number;
+    total_taxable_base: number;
+    total_vat: number;
+    total_amount: number;
+    total_paid: number;
+    total_pending: number;
+  };
+  integrity_fingerprint: string;
+  invoices: Array<{
+    invoice_number: string;
+    invoice_type: string;
+    invoice_status: string;
+    collection_status: string;
+    issue_date: string;
+    due_date: string;
+    payer_nif: string;
+    total_amount: number;
+    paid_amount: number;
+    pending_amount: number;
+    is_test_mode: boolean;
+    external_provider: string | null;
+    external_invoice_id: string | null;
+    external_sync_status: string;
+    rectifies_invoice_number: string | null;
+  }>;
+}
+
+/**
+ * Huella determinista FNV-1a 64-bit hexadecimal (síncrona, compatible navegador/Node)
+ * para verificar integridad del manifiesto de conservación sin dependencias externas.
+ */
+function computeDeterministicFingerprint(input: string): string {
+  let h1 = 0x811c9dc5;
+  let h2 = 0x811c9dc5;
+  for (let i = 0; i < input.length; i++) {
+    const code = input.charCodeAt(i);
+    h1 ^= code;
+    h1 = Math.imul(h1, 0x01000193) >>> 0;
+    h2 ^= (code + i) & 0xff;
+    h2 = Math.imul(h2, 0x01000193) >>> 0;
+  }
+  return `${h1.toString(16).padStart(8, '0')}${h2.toString(16).padStart(8, '0')}`;
+}
+
+/**
+ * Construye el manifiesto JSON de conservación mercantil (>= 6 años, Art. 30 CCom).
+ */
+export function buildConservationManifest(params: {
+  companyName: string;
+  companyNif: string;
+  invoices: CarrierInvoice[];
+  generatedAtIso?: string;
+}): ConservationManifest {
+  const generatedAt = params.generatedAtIso || new Date().toISOString();
+  const invoicesSummary = params.invoices.map((inv) => ({
+    invoice_number: inv.invoice_number,
+    invoice_type: inv.invoice_type,
+    invoice_status: inv.invoice_status,
+    collection_status: inv.collection_status,
+    issue_date: inv.issue_date,
+    due_date: inv.due_date,
+    payer_nif: inv.payer_nif,
+    total_amount: roundCurrency(Number(inv.total_amount)),
+    paid_amount: roundCurrency(Number(inv.paid_amount)),
+    pending_amount: roundCurrency(Number(inv.pending_amount)),
+    is_test_mode: Boolean(inv.is_test_mode),
+    external_provider: inv.external_provider || null,
+    external_invoice_id: inv.external_invoice_id || null,
+    external_sync_status: inv.external_sync_status,
+    rectifies_invoice_number: inv.rectifies_invoice_number || null,
+  }));
+
+  const summary = {
+    total_invoices: params.invoices.length,
+    rectificative_count: params.invoices.filter((i) => i.invoice_type === 'rectificativa').length,
+    test_mode_count: params.invoices.filter((i) => i.is_test_mode).length,
+    synced_external_count: params.invoices.filter((i) => i.external_sync_status === 'enviada').length,
+    total_taxable_base: roundCurrency(
+      params.invoices.reduce((acc, i) => acc + Number(i.taxable_base || 0), 0)
+    ),
+    total_vat: roundCurrency(params.invoices.reduce((acc, i) => acc + Number(i.vat_amount || 0), 0)),
+    total_amount: roundCurrency(
+      params.invoices.reduce((acc, i) => acc + Number(i.total_amount || 0), 0)
+    ),
+    total_paid: roundCurrency(params.invoices.reduce((acc, i) => acc + Number(i.paid_amount || 0), 0)),
+    total_pending: roundCurrency(
+      params.invoices.reduce((acc, i) => acc + Number(i.pending_amount || 0), 0)
+    ),
+  };
+
+  const canonical = JSON.stringify({
+    company_nif: params.companyNif.trim().toUpperCase(),
+    summary,
+    invoices: invoicesSummary,
+  });
+
+  return {
+    schema_version: 'resigest-carrier-billing-archive-v1',
+    legal_basis: 'Art. 30 Código de Comercio (conservación mínima 6 años) · RD 1619/2012',
+    minimum_retention_years: 6,
+    generated_at: generatedAt,
+    company_name: params.companyName.trim(),
+    company_nif: params.companyNif.trim().toUpperCase(),
+    summary,
+    integrity_fingerprint: computeDeterministicFingerprint(canonical),
+    invoices: invoicesSummary,
+  };
+}
+
+export interface HoldedCarrierInvoicePayload {
+  contactName: string;
+  contactCode: string;
+  contactAddress?: string;
+  date: number;
+  dueDate: number;
+  desc: string;
+  notes: string;
+  approveDoc: boolean;
+  items: Array<{
+    name: string;
+    desc: string;
+    units: number;
+    subtotal: number;
+    discount: number;
+    tax: number;
+  }>;
+  customFields: Array<{ field: string; value: string }>;
+}
+
+/**
+ * Fase 2B: Transforma una CarrierInvoice de ResiGest 360 al formato oficial de Holded Invoicing v1.
+ * Por seguridad normativa (SIF / VERI*FACTU), approveDoc es false por defecto para revisión humana en Holded.
+ */
+export function buildHoldedPayloadFromCarrierInvoice(
+  invoice: CarrierInvoice,
+  options?: { approveDoc?: boolean }
+): HoldedCarrierInvoicePayload {
+  const issueSec = Math.floor(new Date(`${invoice.issue_date}T00:00:00Z`).getTime() / 1000);
+  const dueSec = Math.floor(new Date(`${invoice.due_date}T00:00:00Z`).getTime() / 1000);
+
+  const items = (invoice.lines || []).map((line) => ({
+    name: line.service_reference ? `Servicio ${line.service_reference}` : 'Servicio de transporte',
+    desc: line.description,
+    units: Number(line.quantity) || 1,
+    subtotal: roundCurrency(Number(line.unit_price) || 0),
+    discount: roundCurrency(Number(line.discount_pct) || 0),
+    tax: roundCurrency(Number(line.vat_rate) || 0),
+  }));
+
+  if (items.length === 0) {
+    items.push({
+      name: `Transporte ${invoice.invoice_number}`,
+      desc: invoice.notes || 'Servicios de transporte de residuos',
+      units: 1,
+      subtotal: roundCurrency(Number(invoice.taxable_base) || 0),
+      discount: 0,
+      tax:
+        Number(invoice.taxable_base) > 0
+          ? roundCurrency((Number(invoice.vat_amount) / Number(invoice.taxable_base)) * 100)
+          : 21,
+    });
+  }
+
+  const descPrefix =
+    invoice.invoice_type === 'rectificativa'
+      ? `Rectificativa de ${invoice.rectifies_invoice_number || ''} (${invoice.rectification_reason || ''})`
+      : invoice.invoice_type === 'recapitulativa_mensual'
+        ? `Factura recapitulativa mensual ${invoice.period_month || ''}`
+        : `Factura de transporte ${invoice.invoice_number}`;
+
+  const notesParts = [
+    `Referencia ResiGest 360: ${invoice.invoice_number}`,
+    invoice.is_test_mode ? 'ORIGEN: MODO PRUEBA (NO FISCAL)' : null,
+    invoice.rectifies_invoice_number ? `Rectifica a: ${invoice.rectifies_invoice_number}` : null,
+    invoice.notes || null,
+  ].filter(Boolean);
+
+  return {
+    contactName: invoice.payer_name.trim(),
+    contactCode: invoice.payer_nif.trim().toUpperCase(),
+    ...(invoice.payer_address ? { contactAddress: invoice.payer_address.trim() } : {}),
+    date: Number.isFinite(issueSec) ? issueSec : Math.floor(Date.now() / 1000),
+    dueDate: Number.isFinite(dueSec) ? dueSec : Math.floor(Date.now() / 1000),
+    desc: descPrefix.trim(),
+    notes: notesParts.join(' · '),
+    approveDoc: Boolean(options?.approveDoc ?? false),
+    items,
+    customFields: [
+      { field: 'resigest_invoice_number', value: invoice.invoice_number },
+      { field: 'resigest_invoice_type', value: invoice.invoice_type },
+      ...(invoice.idempotency_key
+        ? [{ field: 'resigest_idempotency_key', value: invoice.idempotency_key }]
+        : []),
+    ],
+  };
+}

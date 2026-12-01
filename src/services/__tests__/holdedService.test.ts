@@ -303,4 +303,66 @@ describe('holdedService', () => {
             ).rejects.toThrow('Error al crear contrato en Holded');
         });
     });
+
+    describe('Fase 2B — Facturación de transporte (borradores, rectificativas, PDF y cobros)', () => {
+        it('createDraftInvoice y createCreditNote envían approveDoc=false por defecto y manejan errores', async () => {
+            global.fetch = jest.fn().mockResolvedValueOnce({
+                ok: true,
+                json: async () => ({ id: 'hld-draft-1' }),
+            } as any);
+
+            const draft = await holdedService.createDraftInvoice({ contactName: 'Cli' });
+            expect(draft.id).toBe('hld-draft-1');
+            expect(JSON.parse((global.fetch as jest.Mock).mock.calls[0][1].body).approveDoc).toBe(false);
+
+            global.fetch = jest.fn().mockResolvedValueOnce({
+                ok: false,
+                json: async () => ({ info: 'Holded rechazó borrador' }),
+            } as any);
+            await expect(holdedService.createDraftInvoice({})).rejects.toThrow('Holded rechazó borrador');
+
+            global.fetch = jest.fn().mockResolvedValueOnce({
+                ok: true,
+                json: async () => ({ id: 'hld-cn-1' }),
+            } as any);
+            const cn = await holdedService.createCreditNote({ contactName: 'Cli' });
+            expect(cn.id).toBe('hld-cn-1');
+
+            global.fetch = jest.fn().mockResolvedValueOnce({
+                ok: false,
+                json: async () => ({}),
+            } as any);
+            await expect(holdedService.createCreditNote({})).rejects.toThrow(
+                'Error al sincronizar rectificativa en Holded'
+            );
+        });
+
+        it('getDocument, getDocumentPdf y payInvoice validan IDs y consultan el proxy seguro', async () => {
+            await expect(holdedService.getDocument('')).rejects.toThrow('obligatorio');
+            await expect(holdedService.getDocumentPdf('')).rejects.toThrow('obligatorio');
+            await expect(holdedService.payInvoice('', { date: 1, amount: 10 })).rejects.toThrow('obligatorio');
+
+            global.fetch = jest
+                .fn()
+                .mockResolvedValueOnce({ ok: true, json: async () => ({ id: 'inv-1' }) } as any)
+                .mockResolvedValueOnce({ ok: false, json: async () => ({}) } as any)
+                .mockResolvedValueOnce({ ok: true, json: async () => ({ data: 'base64pdf' }) } as any)
+                .mockResolvedValueOnce({ ok: false, json: async () => ({ error: 'PDF no disponible' }) } as any)
+                .mockResolvedValueOnce({ ok: true, json: async () => ({ status: 1 }) } as any)
+                .mockResolvedValueOnce({ ok: false, json: async () => ({}) } as any);
+
+            expect(await holdedService.getDocument('inv-1', 'invoice')).toEqual({ id: 'inv-1' });
+            await expect(holdedService.getDocument('cn-1', 'creditnote')).rejects.toThrow(
+                'Error al consultar documento en Holded'
+            );
+
+            expect(await holdedService.getDocumentPdf('inv-1', 'invoice')).toEqual({ data: 'base64pdf' });
+            await expect(holdedService.getDocumentPdf('cn-1', 'creditnote')).rejects.toThrow('PDF no disponible');
+
+            expect(await holdedService.payInvoice('inv-1', { date: 1700000000, amount: 121 })).toEqual({ status: 1 });
+            await expect(holdedService.payInvoice('inv-1', { date: 1700000000, amount: 121 })).rejects.toThrow(
+                'Error al registrar cobro en Holded'
+            );
+        });
+    });
 });

@@ -1,5 +1,9 @@
 import {
+  buildConservationManifest,
+  buildHoldedPayloadFromCarrierInvoice,
+  buildInvoiceLinesCsvExport,
   buildInvoicesCsvExport,
+  buildPaymentsCsvExport,
   calculateBillingTotals,
   calculateLineTotals,
   canAccessCarrierBilling,
@@ -286,5 +290,106 @@ describe('carrierBilling validations & calculations (Fase 2A)', () => {
     ]);
     expect(csv).toContain("'=CMD|calc");
     expect(csv).toContain('F-2026-00001');
+  });
+
+  it('Fase 2B: genera CSV de líneas, CSV de cobros, manifiesto de conservación 6 años y payload Holded', () => {
+    const sampleInv = {
+      id: 1,
+      invoice_number: 'F-2026-00010',
+      series: 'F',
+      invoice_type: 'recapitulativa_mensual',
+      period_month: '2026-11',
+      invoice_status: 'emitida',
+      collection_status: 'parcial',
+      issue_date: '2026-11-30',
+      due_date: '2026-12-30',
+      issuer_nif: 'B99887766',
+      payer_name: 'Cliente Sur',
+      payer_nif: 'b11223344',
+      payer_address: 'Calle Puerto 10',
+      taxable_base: 200,
+      vat_amount: 42,
+      total_amount: 242,
+      paid_amount: 100,
+      pending_amount: 142,
+      is_test_mode: true,
+      external_provider: 'holded',
+      external_invoice_id: 'hld-1',
+      external_sync_status: 'enviada',
+      idempotency_key: 'idem_10',
+      lines: [
+        {
+          id: 1,
+          invoice_id: 1,
+          service_type: 'deca',
+          service_reference: 'DECA-2026-00001',
+          category: 'servicio_base',
+          description: 'Porte 1',
+          quantity: 1,
+          unit_price: 200,
+          discount_pct: 0,
+          vat_rate: 21,
+          taxable_base: 200,
+          vat_amount: 42,
+          line_total: 242,
+        },
+      ],
+      payments: [
+        {
+          id: 1,
+          invoice_id: 1,
+          entry_type: 'cobro',
+          payment_date: '2026-12-01',
+          amount: 100,
+          method: 'transferencia',
+          reference: 'TRF-10',
+          evidence_note: 'Extracto',
+          is_test_mode: true,
+          created_by_email: 'admin@transporte.es',
+        },
+      ],
+    } as unknown as CarrierInvoice;
+
+    const linesCsv = buildInvoiceLinesCsvExport([sampleInv]);
+    expect(linesCsv).toContain('DECA-2026-00001');
+    expect(linesCsv).toContain('242.00');
+
+    const paymentsCsv = buildPaymentsCsvExport([sampleInv]);
+    expect(paymentsCsv).toContain('TRF-10');
+    expect(paymentsCsv).toContain('transferencia');
+
+    const manifest1 = buildConservationManifest({
+      companyName: 'Trans Cádiz',
+      companyNif: 'b99887766',
+      invoices: [sampleInv],
+      generatedAtIso: '2026-12-01T08:00:00Z',
+    });
+    const manifest2 = buildConservationManifest({
+      companyName: 'Trans Cádiz',
+      companyNif: 'B99887766',
+      invoices: [sampleInv],
+      generatedAtIso: '2026-12-01T08:00:00Z',
+    });
+    expect(manifest1.minimum_retention_years).toBe(6);
+    expect(manifest1.summary.total_amount).toBe(242);
+    expect(manifest1.summary.synced_external_count).toBe(1);
+    expect(manifest1.integrity_fingerprint).toBe(manifest2.integrity_fingerprint);
+
+    const holdedPayload = buildHoldedPayloadFromCarrierInvoice(sampleInv);
+    expect(holdedPayload.approveDoc).toBe(false);
+    expect(holdedPayload.contactCode).toBe('B11223344');
+    expect(holdedPayload.items).toHaveLength(1);
+    expect(holdedPayload.notes).toContain('MODO PRUEBA');
+
+    // Fallback sin líneas y rectificativa
+    const rectPayload = buildHoldedPayloadFromCarrierInvoice({
+      ...sampleInv,
+      invoice_type: 'rectificativa',
+      rectifies_invoice_number: 'F-2026-00010',
+      rectification_reason: 'Abono espera',
+      lines: [],
+    });
+    expect(rectPayload.desc).toContain('Rectificativa');
+    expect(rectPayload.items).toHaveLength(1);
   });
 });

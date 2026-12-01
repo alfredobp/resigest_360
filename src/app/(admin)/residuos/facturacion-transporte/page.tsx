@@ -23,6 +23,9 @@ import {
   Search,
   ShieldCheck,
   X,
+  FileDown,
+  CloudUpload,
+  Archive,
 } from 'lucide-react';
 import { useTenant } from '@/context/TenantContext';
 import { toast } from '@/context/ToastContext';
@@ -37,8 +40,15 @@ import { companyService } from '@/services/companyService';
 import carrierBillingService from '@/services/carrierBillingService';
 import { generateIdempotencyKey } from '@/lib/draftStorage';
 import {
+  buildCarrierInvoiceFilename,
+  generateCarrierInvoicePDF,
+} from '@/lib/pdf/carrierInvoicePdf';
+import {
   ALLOWED_VAT_RATES,
+  buildConservationManifest,
+  buildInvoiceLinesCsvExport,
   buildInvoicesCsvExport,
+  buildPaymentsCsvExport,
   calculateBillingTotals,
   canAccessCarrierBilling,
   DEFAULT_TRANSPORT_PAYMENT_TERMS_DAYS,
@@ -523,16 +533,87 @@ export default function CarrierBillingPage() {
     }
   };
 
-  const handleExportCsv = () => {
-    const csv = buildInvoicesCsvExport(filteredInvoices);
-    const blob = new Blob([`\uFEFF${csv}`], { type: 'text/csv;charset=utf-8;' });
+  const triggerDownload = (content: string, filename: string, mime: string) => {
+    const blob = new Blob([content], { type: mime });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `facturas_transporte_${new Date().toISOString().split('T')[0]}.csv`;
+    a.download = filename;
     a.click();
     URL.revokeObjectURL(url);
-    toast.success('Archivo CSV exportado para conservación mercantil (Art. 30 CCom).');
+  };
+
+  const handleExportCsv = () => {
+    const today = new Date().toISOString().split('T')[0];
+    const csv = buildInvoicesCsvExport(filteredInvoices);
+    triggerDownload(`\uFEFF${csv}`, `facturas_transporte_${today}.csv`, 'text/csv;charset=utf-8;');
+    toast.success('CSV de facturas exportado para conservación mercantil (Art. 30 CCom).');
+  };
+
+  const handleExportConservationPack = () => {
+    const today = new Date().toISOString().split('T')[0];
+    triggerDownload(
+      `\uFEFF${buildInvoicesCsvExport(filteredInvoices)}`,
+      `conservacion_6a_facturas_${today}.csv`,
+      'text/csv;charset=utf-8;'
+    );
+    triggerDownload(
+      `\uFEFF${buildInvoiceLinesCsvExport(filteredInvoices)}`,
+      `conservacion_6a_lineas_${today}.csv`,
+      'text/csv;charset=utf-8;'
+    );
+    triggerDownload(
+      `\uFEFF${buildPaymentsCsvExport(filteredInvoices)}`,
+      `conservacion_6a_cobros_${today}.csv`,
+      'text/csv;charset=utf-8;'
+    );
+    const manifest = buildConservationManifest({
+      companyName: activeCompany?.razon_social || activeCompany?.nombre_comercial || 'Empresa',
+      companyNif: activeCompany?.cif || '',
+      invoices: filteredInvoices,
+    });
+    triggerDownload(
+      JSON.stringify(manifest, null, 2),
+      `conservacion_6a_manifiesto_${today}.json`,
+      'application/json;charset=utf-8;'
+    );
+    toast.success('Paquete de conservación 6 años descargado (Facturas, Líneas, Cobros y Manifiesto).');
+  };
+
+  const handleDownloadInvoicePdf = (inv: CarrierInvoice) => {
+    try {
+      const pdfDoc = generateCarrierInvoicePDF(inv);
+      pdfDoc.save(buildCarrierInvoiceFilename(inv));
+      toast.success(`PDF generado para ${inv.invoice_number}.`);
+    } catch (err: any) {
+      toast.error(err?.message || 'No se pudo generar el PDF de la factura.');
+    }
+  };
+
+  const handleSyncHolded = async (inv: CarrierInvoice) => {
+    if (!activeCompanyId || busyAction) return;
+    if (!activeCompany?.holded_api_key) {
+      toast.warning(
+        'Configura tu API Key de Holded en Mi Empresa antes de sincronizar borradores fiscales.'
+      );
+      return;
+    }
+    try {
+      setBusyAction(true);
+      const updated = await carrierBillingService.syncInvoiceWithHolded(inv.id, {
+        companyId: activeCompanyId,
+        allowTestModeSync: Boolean(inv.is_test_mode),
+      });
+      toast.success(
+        `Borrador sincronizado en Holded (ID ${updated.external_invoice_id}) pendiente de aprobación fiscal humana.`
+      );
+      await loadAll();
+    } catch (err: any) {
+      toast.error(err?.message || 'Error al sincronizar con Holded (marcado en estado de error).');
+      await loadAll();
+    } finally {
+      setBusyAction(false);
+    }
   };
 
   const valuationPreview = useMemo(() => calculateBillingTotals(concepts), [concepts]);
@@ -562,10 +643,10 @@ export default function CarrierBillingPage() {
         badge={
           <div className="flex items-center gap-2 flex-wrap">
             <Badge variant="light" color="info">
-              Fase 2A · Revisión Humana
+              Fase 2A + 2B · PDF y Holded SIF
             </Badge>
             <Badge variant="light" color="warning">
-              Sin envíos AEAT ni cargos reales en pruebas
+              Modo prueba: revisión humana obligatoria
             </Badge>
           </div>
         }
@@ -578,7 +659,16 @@ export default function CarrierBillingPage() {
               disabled={filteredInvoices.length === 0}
               startIcon={<Download className="w-4 h-4" />}
             >
-              Exportar CSV (6 años)
+              CSV Facturas
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={handleExportConservationPack}
+              disabled={filteredInvoices.length === 0}
+              startIcon={<Archive className="w-4 h-4" />}
+            >
+              Paquete 6 años
             </Button>
             {permissions.canWrite && (
               <Button
@@ -895,7 +985,27 @@ export default function CarrierBillingPage() {
                             Rectifica a {inv.rectifies_invoice_number}
                           </Badge>
                         )}
+                        {inv.external_sync_status !== 'no_enviada' && (
+                          <Badge
+                            variant="light"
+                            color={
+                              inv.external_sync_status === 'enviada'
+                                ? 'success'
+                                : inv.external_sync_status === 'pendiente'
+                                  ? 'info'
+                                  : 'error'
+                            }
+                          >
+                            Holded: {inv.external_sync_status}
+                            {inv.external_invoice_id ? ` (${inv.external_invoice_id})` : ''}
+                          </Badge>
+                        )}
                       </div>
+                      {inv.external_sync_error && (
+                        <p className="text-[11px] text-rose-600 dark:text-rose-400">
+                          Error sincronización externa: {inv.external_sync_error}
+                        </p>
+                      )}
                       <p className="text-xs font-semibold text-slate-700 dark:text-slate-200">
                         {inv.payer_name} ({inv.payer_nif})
                       </p>
@@ -943,6 +1053,14 @@ export default function CarrierBillingPage() {
 
                   {/* Acciones */}
                   <div className="flex flex-wrap items-center gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => handleDownloadInvoicePdf(inv)}
+                      className="min-h-[44px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 text-xs font-semibold cursor-pointer"
+                    >
+                      <FileDown className="w-4 h-4" />
+                      Descargar PDF
+                    </button>
                     {permissions.canIssue && inv.invoice_status === 'borrador' && (
                       <button
                         type="button"
@@ -954,6 +1072,19 @@ export default function CarrierBillingPage() {
                         Revisar y Emitir
                       </button>
                     )}
+                    {permissions.canIssue &&
+                      inv.invoice_status === 'emitida' &&
+                      inv.external_sync_status !== 'enviada' && (
+                        <button
+                          type="button"
+                          disabled={busyAction}
+                          onClick={() => handleSyncHolded(inv)}
+                          className="min-h-[44px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-indigo-300 dark:border-indigo-700 bg-indigo-50/70 dark:bg-indigo-950/30 text-indigo-800 dark:text-indigo-200 hover:bg-indigo-100 text-xs font-semibold cursor-pointer"
+                        >
+                          <CloudUpload className="w-4 h-4" />
+                          Enviar borrador a Holded
+                        </button>
+                      )}
                     {permissions.canManagePayments &&
                       inv.invoice_status === 'emitida' &&
                       inv.invoice_type !== 'rectificativa' && (

@@ -100,6 +100,7 @@ module.exports = {
     'src/services/carrierFavoriteService.ts',
     'src/lib/validations/carrierBilling.ts',
     'src/services/carrierBillingService.ts',
+    'src/lib/pdf/carrierInvoicePdf.ts',
     '!src/**/*.d.ts',
   ],
   coverageReporters: ['text', 'lcov', 'clover'],
@@ -519,6 +520,12 @@ module.exports = {
       statements: 80
     },
     './src/services/carrierBillingService.ts': {
+      branches: 80,
+      functions: 80,
+      lines: 80,
+      statements: 80
+    },
+    './src/lib/pdf/carrierInvoicePdf.ts': {
       branches: 80,
       functions: 80,
       lines: 80,
