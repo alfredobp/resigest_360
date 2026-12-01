@@ -23,6 +23,7 @@ export const ALL_MODULES: AppModule[] = [
   'memorias_anuales',
   'sira_integraciones',
   'transporte_pwa_evidencias',
+  'facturacion_transporte',
 ];
 
 export const MODULE_LABELS: Record<AppModule, string> = {
@@ -37,6 +38,7 @@ export const MODULE_LABELS: Record<AppModule, string> = {
   memorias_anuales: 'Memorias Anuales',
   sira_integraciones: 'Integraciones e-SIR / SIRA y Auditoría',
   transporte_pwa_evidencias: 'PWA Conductores, Push y Evidencias DeCA (Premium)',
+  facturacion_transporte: 'Facturación y Cobros de Transporte',
 };
 
 export const PROFILE_DEFINITIONS: Record<OperationalProfile, ProfileDefinition> = {
@@ -84,10 +86,10 @@ export const PROFILE_DEFINITIONS: Record<OperationalProfile, ProfileDefinition> 
     id: 'transportista',
     label: 'Transportista de Residuos',
     shortLabel: 'Transportista',
-    description: 'Panel de transporte, flota, traslados en tránsito, DeCA/QR y vista móvil simplificada para conductores.',
+    description: 'Panel operativo diario, nueva recogida, flota, clientes/destinos habituales, DeCA/QR, consulta de DIs y facturación de transporte.',
     defaultCompanyType: 'transportista',
     defaultRoles: ['transportista'],
-    defaultModules: ['di', 'deca', 'flota_transporte'],
+    defaultModules: ['di', 'deca', 'flota_transporte', 'empresas', 'facturacion_transporte'],
     homePath: '/app',
   },
   negociante: {
@@ -123,6 +125,8 @@ export const ROUTE_MODULE_RULES: Array<{ prefix: string; module: AppModule }> = 
   { prefix: '/residuos/archivo-cronologico', module: 'archivo_cronologico' },
   { prefix: '/residuos/notificaciones-previas', module: 'di' },
   { prefix: '/residuos/documentos-identificacion', module: 'di' },
+  { prefix: '/residuos/facturacion-transporte', module: 'facturacion_transporte' },
+  { prefix: '/residuos/nueva-recogida', module: 'deca' },
   { prefix: '/residuos/deca', module: 'deca' },
   { prefix: '/residuos/empresas', module: 'empresas' },
   { prefix: '/transporte', module: 'flota_transporte' },
@@ -213,6 +217,17 @@ export function getEffectiveModules(
   // Garantizamos su disponibilidad aunque la empresa conserve una lista explícita heredada sin dicho módulo.
   if (profile === 'negociante' && !baseModules.includes('archivo_cronologico')) {
     baseModules.push('archivo_cronologico');
+  }
+
+  // TR-07: El perfil transportista necesita gestionar sus clientes/cargadores y destinos habituales
+  // sin que ello le conceda capacidades de operador ni gestor de tratamiento.
+  if (profile === 'transportista' && !baseModules.includes('empresas')) {
+    baseModules.push('empresas');
+  }
+
+  // Fase 2A: Facturación y cobros para transportistas (en modo prueba seguro)
+  if (profile === 'transportista' && !baseModules.includes('facturacion_transporte')) {
+    baseModules.push('facturacion_transporte');
   }
 
   if (options?.canViewCommercial === false) {
@@ -322,5 +337,136 @@ export function canAccessPath(
   }
 
   return modules.includes(requiredModule);
+}
+
+export interface DICapabilities {
+  canReadAssigned: boolean;
+  canPreparePickup: boolean;
+  canEmitOrPresent: boolean;
+  canRecordDelivery: boolean;
+  canAcceptOrRejectDestination: boolean;
+}
+
+/**
+ * TR-01: Separa explícitamente las capacidades de consulta, preparación de recogida,
+ * emisión/presentación como operador del traslado (RD 553/2020), entrega y aceptación ambiental.
+ */
+export function getDICapabilities(options: {
+  perfilOperativo: OperationalProfile;
+  modules: AppModule[];
+  roles?: string[] | null;
+  isAdmin?: boolean;
+  membershipRole?: MembershipRole;
+}): DICapabilities {
+  const { perfilOperativo, modules, roles, isAdmin = false, membershipRole } = options;
+  const canWrite = canWriteWithMembershipRole(membershipRole, isAdmin);
+  const hasDiModule = isAdmin || modules.includes('di');
+  const hasDecaModule = isAdmin || modules.includes('deca');
+  const safeRoles = Array.isArray(roles) ? roles : [];
+  const hasOperatorLegitimation =
+    isAdmin ||
+    perfilOperativo !== 'transportista' ||
+    safeRoles.includes('productor') ||
+    safeRoles.includes('gestor') ||
+    safeRoles.includes('negociante') ||
+    safeRoles.includes('agente');
+
+  const isGestorCapable =
+    isAdmin ||
+    perfilOperativo === 'gestor_rp' ||
+    perfilOperativo === 'baterias' ||
+    perfilOperativo === 'chatarreria' ||
+    perfilOperativo === 'completo' ||
+    safeRoles.includes('gestor');
+
+  return {
+    canReadAssigned: hasDiModule,
+    canPreparePickup: canWrite && (hasDecaModule || hasDiModule),
+    canEmitOrPresent: hasDiModule && canWrite && hasOperatorLegitimation,
+    canRecordDelivery: canWrite && (hasDecaModule || hasDiModule),
+    canAcceptOrRejectDestination: hasDiModule && canWrite && isGestorCapable,
+  };
+}
+
+export type PathDenialReason =
+  | AppModule
+  | 'di_emit_restricted'
+  | 'nt_operator_only'
+  | 'read_only'
+  | 'admin_only'
+  | 'restricted';
+
+/**
+ * Devuelve el código semántico exacto por el que una ruta está denegada (o null si está permitida).
+ */
+export function getPathDenialReason(
+  pathname: string,
+  modules: AppModule[],
+  isAdmin = false,
+  options?: {
+    membershipRole?: MembershipRole;
+    perfilOperativo?: OperationalProfile;
+  }
+): PathDenialReason | null {
+  if (!pathname || isAdmin) return null;
+
+  if (pathname === '/platform-admin' || pathname.startsWith('/platform-admin/')) {
+    return 'admin_only';
+  }
+
+  if (
+    options?.membershipRole &&
+    !canWriteWithMembershipRole(options.membershipRole, false) &&
+    isWriteOnlyPath(pathname)
+  ) {
+    return 'read_only';
+  }
+
+  if (options?.perfilOperativo === 'transportista') {
+    if (pathname === '/residuos/documentos-identificacion/nuevo') {
+      return 'di_emit_restricted';
+    }
+    if (
+      pathname === '/residuos/notificaciones-previas' ||
+      pathname.startsWith('/residuos/notificaciones-previas/')
+    ) {
+      return 'nt_operator_only';
+    }
+  }
+
+  if (
+    ALWAYS_ALLOWED_AUTHENTICATED_PREFIXES.some(
+      (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`)
+    )
+  ) {
+    return null;
+  }
+
+  const requiredModule = getRequiredModuleForPath(pathname);
+  if (!requiredModule) return null;
+
+  return modules.includes(requiredModule) ? null : requiredModule;
+}
+
+/**
+ * Construye el mensaje claro para el usuario a partir del código de denegación de middleware.
+ */
+export function getDenialNoticeMessage(deniedCode: string): string {
+  switch (deniedCode) {
+    case 'di_emit_restricted':
+      return 'Tu perfil Transportista puede consultar DIs asignados, pero emitir nuevos DIs exige legitimación de operador del traslado (RD 553/2020). Usa «Nueva recogida» para preparar servicios y DeCA.';
+    case 'nt_operator_only':
+      return 'Las Notificaciones Previas (NT) corresponden al operador del traslado (RD 553/2020) y no al perfil Transportista.';
+    case 'read_only':
+      return 'Acceso de solo lectura: tu rol actual no permite crear ni editar registros.';
+    case 'admin_only':
+      return 'Acceso restringido a administradores de plataforma.';
+    case 'restricted':
+      return 'Acceso restringido para tu perfil actual.';
+    default: {
+      const label = getModuleLabel(deniedCode as AppModule);
+      return `Acceso restringido: el módulo "${label}" no está habilitado para tu perfil.`;
+    }
+  }
 }
 

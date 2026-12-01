@@ -5,6 +5,7 @@
 // sin pantalla de inicio de sesión ni pulsaciones adicionales."
 // ==============================================================================
 
+import { createHash } from 'crypto';
 import { type NextRequest, NextResponse } from 'next/server';
 import { createClient as createAdminClient } from '@supabase/supabase-js';
 import { createClient } from '@/lib/supabase/server';
@@ -157,15 +158,18 @@ export async function GET(
     const pdfArrayBuffer = pdfDoc.output('arraybuffer');
     const pdfBuffer = Buffer.from(pdfArrayBuffer);
 
-    // Servir directamente como application/pdf nativo para los agentes
+    // Servir directamente como application/pdf nativo para los agentes (o attachment si ?download=1)
     const filename = `${deca.numero_deca || 'DECA'}_v${deca.version}.pdf`;
+    const isAttachment = request.nextUrl?.searchParams?.get('download') === '1';
+    const sha256 = createHash('sha256').update(pdfBuffer).digest('hex');
 
     return new Response(pdfBuffer, {
       status: 200,
       headers: {
         'Content-Type': 'application/pdf',
-        'Content-Disposition': `inline; filename="${filename}"`,
+        'Content-Disposition': `${isAttachment ? 'attachment' : 'inline'}; filename="${filename}"`,
         'Content-Length': pdfBuffer.byteLength.toString(),
+        'X-Document-SHA256': sha256,
         'Cache-Control': 'private, no-store',
       },
     });

@@ -240,6 +240,13 @@ export interface SupportTicketData {
   priority: string;
   subject: string;
   message: string;
+  serviceType?: string;
+  serviceReference?: string;
+  clientContext?: {
+    route?: string;
+    viewport?: string;
+  };
+  attachments?: EmailAttachment[];
 }
 
 /**
@@ -254,6 +261,10 @@ export async function sendSupportTicketEmails(ticket: SupportTicketData) {
   const safePriority = escapeHtml(ticket.priority);
   const safeSubject = escapeHtml(ticket.subject);
   const safeMessage = escapeHtml(ticket.message);
+  const safeServiceRef = escapeHtml(ticket.serviceReference);
+  const safeServiceType = escapeHtml(ticket.serviceType);
+  const safeRoute = escapeHtml(ticket.clientContext?.route);
+  const safeViewport = escapeHtml(ticket.clientContext?.viewport);
 
   const priorityColor =
     ticket.priority === 'alta' ? '#dc2626' : ticket.priority === 'media' ? '#d97706' : '#2563eb';
@@ -293,6 +304,9 @@ export async function sendSupportTicketEmails(ticket: SupportTicketData) {
               <td style="padding: 8px 0; border-bottom: 1px solid #e2e8f0; font-weight: 600;">Asunto:</td>
               <td style="padding: 8px 0; border-bottom: 1px solid #e2e8f0; font-weight: 600; color: #0f172a;">${safeSubject}</td>
             </tr>
+            ${safeServiceRef ? `<tr><td style="padding: 8px 0; border-bottom: 1px solid #e2e8f0; font-weight: 600;">Servicio vinculado:</td><td style="padding: 8px 0; border-bottom: 1px solid #e2e8f0;">${safeServiceType ? `[${safeServiceType.toUpperCase()}] ` : ''}${safeServiceRef}</td></tr>` : ''}
+            ${safeRoute || safeViewport ? `<tr><td style="padding: 8px 0; border-bottom: 1px solid #e2e8f0; font-weight: 600;">Contexto técnico:</td><td style="padding: 8px 0; border-bottom: 1px solid #e2e8f0; font-family: monospace; font-size: 12px;">${[safeRoute, safeViewport].filter(Boolean).join(' · ')}</td></tr>` : ''}
+            ${ticket.attachments && ticket.attachments.length > 0 ? `<tr><td style="padding: 8px 0; border-bottom: 1px solid #e2e8f0; font-weight: 600;">Adjuntos:</td><td style="padding: 8px 0; border-bottom: 1px solid #e2e8f0;">${ticket.attachments.length} archivo(s) adjunto(s)</td></tr>` : ''}
           </table>
 
           <div style="margin-top: 24px; padding: 16px; background-color: #f8fafc; border-left: 4px solid #0f172a; border-radius: 4px;">
@@ -347,6 +361,7 @@ export async function sendSupportTicketEmails(ticket: SupportTicketData) {
     subject: `[${ticket.ticketId}] [${ticket.priority.toUpperCase()}] ${ticket.subject}`,
     html: teamHtml,
     replyTo: ticket.email,
+    ...(ticket.attachments && ticket.attachments.length > 0 ? { attachments: ticket.attachments } : {}),
   });
 
   // Enviar al usuario

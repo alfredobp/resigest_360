@@ -277,6 +277,23 @@ export const decaService = {
     const { data: { user } } = await supabase.auth.getUser();
     if (!user) throw new Error('Usuario no autenticado');
 
+    const idempotencyKey = formData.idempotency_key?.trim() || undefined;
+    if (idempotencyKey) {
+      try {
+        const existingRes = await supabase
+          .from('deca_documents')
+          .select('*')
+          .eq('user_id', user.id)
+          .eq('idempotency_key', idempotencyKey)
+          .maybeSingle();
+        if (!existingRes?.error && existingRes?.data) {
+          return existingRes.data as DecaDocument;
+        }
+      } catch {
+        // Continuar si el entorno o mock no soporta consulta previa de idempotencia
+      }
+    }
+
     const activeCompanyId = formData.company_id ?? getActiveCompanyCookie() ?? undefined;
     const hasExplicitNumero = Boolean(formData.numero_deca && formData.numero_deca.trim());
     const baseNumero = hasExplicitNumero ? formData.numero_deca.trim() : await this.getNextNumero();
@@ -288,6 +305,7 @@ export const decaService = {
 
     let createdData: any = null;
     let lastError: any = null;
+    let includeIdempotencyColumn = Boolean(idempotencyKey);
 
     for (let attempt = 0; attempt < 5; attempt++) {
       const candidateNumero =
@@ -295,9 +313,13 @@ export const decaService = {
           ? baseNumero
           : `DECA-${currentYear}-${scopeTag}-${String(baseSeq + attempt - 1).padStart(5, '0')}`;
 
-      const insertPayload = {
-        ...formData,
+      const { idempotency_key: _rawKey, ...restFormData } = formData;
+      void _rawKey;
+
+      const insertPayload: Record<string, unknown> = {
+        ...restFormData,
         ...(activeCompanyId ? { company_id: activeCompanyId } : {}),
+        ...(includeIdempotencyColumn && idempotencyKey ? { idempotency_key: idempotencyKey } : {}),
         user_id: user.id,
         numero_deca: candidateNumero,
         version: 1,
@@ -322,6 +344,30 @@ export const decaService = {
 
       lastError = error;
       const errMsg = String(error?.message || '');
+
+      // Compatibilidad progresiva si la columna idempotency_key aún no se migró en BD
+      if (includeIdempotencyColumn && errMsg.includes('idempotency_key') && error?.code !== '23505') {
+        includeIdempotencyColumn = false;
+        continue;
+      }
+
+      // Colisión de clave idempotente: recuperar el documento ya emitido sin duplicar
+      if (
+        idempotencyKey &&
+        (errMsg.includes('idx_deca_user_idempotency_unique') ||
+          (error?.code === '23505' && errMsg.includes('idempotency_key')))
+      ) {
+        const { data: existingAfterRace } = await supabase
+          .from('deca_documents')
+          .select('*')
+          .eq('user_id', user.id)
+          .eq('idempotency_key', idempotencyKey)
+          .maybeSingle();
+        if (existingAfterRace) {
+          return existingAfterRace as DecaDocument;
+        }
+      }
+
       const isUniqueCollision =
         error?.code === '23505' ||
         errMsg.includes('duplicate key') ||

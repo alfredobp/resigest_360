@@ -86,6 +86,7 @@ export interface DecaDocument {
   incidencia_movil?: string;
   firma_conductor_url?: string;
   fecha_firma_conductor?: string;
+  idempotency_key?: string;
 
   created_at: string;
   updated_at: string;

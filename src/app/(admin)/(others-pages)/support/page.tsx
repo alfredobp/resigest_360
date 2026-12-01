@@ -1,29 +1,138 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import PageBreadcrumb from '@/components/common/PageBreadCrumb';
 import ComponentCard from '@/components/common/ComponentCard';
 import Button from '@/components/ui/button/Button';
 import { toast } from '@/context/ToastContext';
+import { useTenant } from '@/context/TenantContext';
+import { decaService } from '@/services/decaService';
+import identificationDocumentService from '@/services/identificationDocumentService';
+import {
+  SUPPORT_ATTACHMENT_ALLOWED_MIMES,
+  SUPPORT_ATTACHMENT_MAX_BYTES,
+  SUPPORT_ATTACHMENT_MAX_FILES,
+} from '@/lib/validations/publicForms';
+
+interface SupportServiceOption {
+  value: string;
+  serviceType: 'deca' | 'di';
+  serviceId: number;
+  serviceReference: string;
+  label: string;
+}
 
 export default function SupportPage() {
+  const { tenant, activeCompany, activeCompanyId } = useTenant();
   const [activeTab, setActiveTab] = useState<'support' | 'manual' | 'legal' | 'faq'>('support');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedModule, setSelectedModule] = useState<string>('all');
   const [openFaq, setOpenFaq] = useState<number | null>(null);
+  const [serviceOptions, setServiceOptions] = useState<SupportServiceOption[]>([]);
+  const [attachments, setAttachments] = useState<File[]>([]);
 
   // Formulario de ticket de soporte
   const [ticketForm, setTicketForm] = useState({
     name: '',
     email: '',
     company: '',
-    modulo: 'Documentos de Identificación (DI)',
+    modulo: 'Control DeCA y Transporte',
     priority: 'media',
+    serviceKey: '',
+    serviceReference: '',
     subject: '',
     message: '',
   });
   const [submitting, setSubmitting] = useState(false);
   const [ticketGenerated, setTicketGenerated] = useState<string | null>(null);
+
+  // Precargar identidad básica, servicios propios del tenant y parámetros de URL (?serviceType&serviceId&serviceRef)
+  useEffect(() => {
+    setTicketForm((prev) => ({
+      ...prev,
+      email: prev.email || tenant?.userEmail || '',
+      company:
+        prev.company ||
+        (activeCompany
+          ? `${activeCompany.razon_social || activeCompany.nombre_comercial}${activeCompany.cif ? ` (${activeCompany.cif})` : ''}`
+          : ''),
+    }));
+  }, [tenant?.userEmail, activeCompany]);
+
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      const params = new URLSearchParams(window.location.search);
+      const sType = params.get('serviceType');
+      const sId = params.get('serviceId');
+      const sRef = params.get('serviceRef');
+      if (sType && sId && (sType === 'deca' || sType === 'di')) {
+        setTicketForm((prev) => ({
+          ...prev,
+          serviceKey: `${sType}:${sId}`,
+          serviceReference: sRef || prev.serviceReference,
+          modulo: sType === 'deca' ? 'Control DeCA y Transporte' : 'Documentos de Identificación (DI)',
+          subject: prev.subject || (sRef ? `Incidencia en servicio ${sRef}` : ''),
+        }));
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    async function loadServices() {
+      const [decas, dis] = await Promise.all([
+        decaService.getAll().catch(() => []),
+        identificationDocumentService.getAll().catch(() => []),
+      ]);
+      if (cancelled) return;
+      const opts: SupportServiceOption[] = [
+        ...decas.slice(0, 20).map((d) => ({
+          value: `deca:${d.id}`,
+          serviceType: 'deca' as const,
+          serviceId: d.id,
+          serviceReference: d.numero_deca,
+          label: `DeCA ${d.numero_deca} · ${d.origen_municipio} → ${d.destino_municipio}`,
+        })),
+        ...dis.slice(0, 20).map((di) => ({
+          value: `di:${di.id}`,
+          serviceType: 'di' as const,
+          serviceId: di.id,
+          serviceReference: di.numero_documento,
+          label: `DI ${di.numero_documento} · ${di.productor_razon_social}`,
+        })),
+      ];
+      setServiceOptions(opts);
+    }
+    if (tenant?.userId) {
+      loadServices();
+    }
+    return () => {
+      cancelled = true;
+    };
+  }, [tenant?.userId, activeCompanyId]);
+
+  const handleAttachmentChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const incoming = Array.from(e.target.files || []);
+    if (incoming.length === 0) return;
+    const combined = [...attachments];
+    for (const file of incoming) {
+      if (combined.length >= SUPPORT_ATTACHMENT_MAX_FILES) {
+        toast.warning(`Máximo ${SUPPORT_ATTACHMENT_MAX_FILES} adjuntos por ticket.`);
+        break;
+      }
+      if (!(SUPPORT_ATTACHMENT_ALLOWED_MIMES as readonly string[]).includes(file.type)) {
+        toast.warning(`"${file.name}" no tiene un formato permitido (solo JPG, PNG, WebP o PDF).`);
+        continue;
+      }
+      if (file.size > SUPPORT_ATTACHMENT_MAX_BYTES) {
+        toast.warning(`"${file.name}" supera el límite de 5 MB.`);
+        continue;
+      }
+      combined.push(file);
+    }
+    setAttachments(combined);
+    e.target.value = '';
+  };
 
   const officialEmail = 'soporte@resigest360.com';
   const urgentEmail = 'urgencias@resigest360.com';
@@ -44,11 +153,58 @@ export default function SupportPage() {
 
     setSubmitting(true);
     try {
-      const response = await fetch('/api/support/ticket', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(ticketForm),
-      });
+      const selectedService = serviceOptions.find((o) => o.value === ticketForm.serviceKey);
+      const parsedServiceParts = ticketForm.serviceKey.includes(':')
+        ? ticketForm.serviceKey.split(':')
+        : [];
+      const serviceType = selectedService?.serviceType || (parsedServiceParts[0] as 'deca' | 'di' | undefined);
+      const serviceId = selectedService?.serviceId || (parsedServiceParts[1] ? Number(parsedServiceParts[1]) : undefined);
+      const serviceReference = selectedService?.serviceReference || ticketForm.serviceReference || undefined;
+      const contextRoute = typeof window !== 'undefined' ? window.location.pathname : '/support';
+      const contextViewport =
+        typeof window !== 'undefined' ? `${window.innerWidth}x${window.innerHeight}` : undefined;
+
+      let response: Response;
+      if (attachments.length > 0) {
+        const fd = new FormData();
+        fd.append('name', ticketForm.name);
+        fd.append('email', ticketForm.email);
+        fd.append('company', ticketForm.company);
+        fd.append('modulo', ticketForm.modulo);
+        fd.append('priority', ticketForm.priority);
+        fd.append('subject', ticketForm.subject);
+        fd.append('message', ticketForm.message);
+        if (serviceType) fd.append('serviceType', serviceType);
+        if (serviceId) fd.append('serviceId', String(serviceId));
+        if (serviceReference) fd.append('serviceReference', serviceReference);
+        fd.append('contextRoute', contextRoute);
+        if (contextViewport) fd.append('contextViewport', contextViewport);
+        for (const file of attachments) {
+          fd.append('attachments', file);
+        }
+        response = await fetch('/api/support/ticket', {
+          method: 'POST',
+          body: fd,
+        });
+      } else {
+        response = await fetch('/api/support/ticket', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            name: ticketForm.name,
+            email: ticketForm.email,
+            company: ticketForm.company,
+            modulo: ticketForm.modulo,
+            priority: ticketForm.priority,
+            subject: ticketForm.subject,
+            message: ticketForm.message,
+            ...(serviceType ? { serviceType } : {}),
+            ...(serviceId ? { serviceId } : {}),
+            ...(serviceReference ? { serviceReference } : {}),
+            clientContext: { route: contextRoute, viewport: contextViewport },
+          }),
+        });
+      }
 
       const data = await response.json();
 
@@ -61,15 +217,14 @@ export default function SupportPage() {
         data.message || `Ticket de soporte ${data.ticketId} registrado con éxito.`,
         'Ticket Enviado'
       );
-      setTicketForm({
-        name: '',
-        email: '',
-        company: '',
-        modulo: 'Documentos de Identificación (DI)',
-        priority: 'media',
+      setAttachments([]);
+      setTicketForm((prev) => ({
+        ...prev,
+        serviceKey: '',
+        serviceReference: '',
         subject: '',
         message: '',
-      });
+      }));
     } catch (err: unknown) {
       const errorMsg = err instanceof Error ? err.message : 'Error inesperado al enviar el ticket.';
       toast.error(errorMsg, 'Error de Envío');
@@ -490,6 +645,7 @@ export default function SupportPage() {
                         onChange={(e) => setTicketForm({ ...ticketForm, modulo: e.target.value })}
                         className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-800 focus:border-brand-500 focus:outline-hidden dark:border-gray-700 dark:bg-gray-900 dark:text-white"
                       >
+                        <option value="Control DeCA y Transporte">Control DeCA y Transporte</option>
                         <option value="Documentos de Identificación (DI)">Documentos de Identificación (DI)</option>
                         <option value="Integración SIRA / e3l / CCAA">Integración SIRA / e3l / CCAA</option>
                         <option value="Contratos de Tratamiento">Contratos de Tratamiento</option>
@@ -518,6 +674,84 @@ export default function SupportPage() {
                       </select>
                     </div>
                   </div>
+
+                  {/* TR-08: Servicio afectado (opcional) + Adjuntos con validación */}
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                    <div>
+                      <label htmlFor="support_service_select" className="mb-1.5 block text-xs font-medium text-gray-700 dark:text-gray-300">
+                        Servicio afectado (DeCA o DI, opcional)
+                      </label>
+                      <select
+                        id="support_service_select"
+                        value={ticketForm.serviceKey}
+                        onChange={(e) => {
+                          const opt = serviceOptions.find((o) => o.value === e.target.value);
+                          setTicketForm({
+                            ...ticketForm,
+                            serviceKey: e.target.value,
+                            serviceReference: opt?.serviceReference || '',
+                          });
+                        }}
+                        className="w-full min-h-[44px] rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-800 focus:border-brand-500 focus:outline-hidden dark:border-gray-700 dark:bg-gray-900 dark:text-white"
+                      >
+                        <option value="">-- Ningún servicio concreto --</option>
+                        {ticketForm.serviceKey &&
+                          !serviceOptions.some((o) => o.value === ticketForm.serviceKey) && (
+                            <option value={ticketForm.serviceKey}>
+                              {ticketForm.serviceReference || ticketForm.serviceKey}
+                            </option>
+                          )}
+                        {serviceOptions.map((opt) => (
+                          <option key={opt.value} value={opt.value}>
+                            {opt.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div>
+                      <label htmlFor="support_attachments" className="mb-1.5 block text-xs font-medium text-gray-700 dark:text-gray-300">
+                        Adjuntar captura, foto o PDF (máx. {SUPPORT_ATTACHMENT_MAX_FILES} archivos, 5 MB c/u)
+                      </label>
+                      <input
+                        id="support_attachments"
+                        type="file"
+                        multiple
+                        accept=".jpg,.jpeg,.png,.webp,.pdf,image/jpeg,image/png,image/webp,application/pdf"
+                        onChange={handleAttachmentChange}
+                        className="w-full min-h-[44px] rounded-lg border border-gray-300 bg-white px-3 py-2 text-xs text-gray-700 file:mr-3 file:rounded-md file:border-0 file:bg-brand-50 file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-brand-700 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-300"
+                      />
+                      <p className="mt-1 text-[11px] text-gray-500 dark:text-gray-400">
+                        Los metadatos EXIF de fotos JPEG se eliminan automáticamente al enviar.
+                      </p>
+                    </div>
+                  </div>
+
+                  {attachments.length > 0 && (
+                    <div className="flex flex-wrap gap-2">
+                      {attachments.map((file, idx) => (
+                        <span
+                          key={`${file.name}-${idx}`}
+                          className="inline-flex items-center gap-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2.5 py-1 text-xs text-slate-700 dark:text-slate-200"
+                        >
+                          <span className="truncate max-w-[200px]">{file.name}</span>
+                          <span className="text-[10px] text-slate-400">
+                            ({(file.size / 1024).toFixed(0)} KB)
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setAttachments((prev) => prev.filter((_, i) => i !== idx))
+                            }
+                            className="text-red-600 hover:underline font-bold"
+                            aria-label={`Quitar ${file.name}`}
+                          >
+                            ×
+                          </button>
+                        </span>
+                      ))}
+                    </div>
+                  )}
 
                   <div>
                     <label className="mb-1.5 block text-xs font-medium text-gray-700 dark:text-gray-300">

@@ -294,6 +294,37 @@ describe('fleetService - Gestión relacional multi-tenant de Conductores y Vehí
       await expect(fleetService.updateVehicle(20, { matricula: '2345ZZZ' })).rejects.toThrow(
         'Ya existe un vehículo activo con esa matrícula'
       );
+
+      // TR-03: Idempotencia en createVehicle (devuelve existente en consulta previa, en colisión 23505 y con fallback sin columna)
+      const existingByKeyChain = createQueryChain({ id: 55, matricula: '5555-AAA', idempotency_key: 'veh_key_1' });
+      mockSupabase.from.mockReturnValueOnce(existingByKeyChain);
+      const idempotentRes = await fleetService.createVehicle({
+        matricula: '5555-AAA',
+        idempotency_key: 'veh_key_1',
+      });
+      expect(idempotentRes.id).toBe(55);
+
+      // Fallback si la columna idempotency_key aún no existe en BD
+      mockSupabase.from
+        .mockReturnValueOnce(createQueryChain(null, null)) // consulta previa sin resultado
+        .mockReturnValueOnce(createQueryChain(null, { code: 'PGRST204', message: 'column idempotency_key not found' }))
+        .mockReturnValueOnce(createQueryChain({ id: 56, matricula: '5656-BBB' }));
+      const fallbackRes = await fleetService.createVehicle({
+        matricula: '5656-BBB',
+        idempotency_key: 'veh_key_2',
+      });
+      expect(fallbackRes.id).toBe(56);
+
+      // Carrera concurrente sobre índice único de idempotency_key
+      mockSupabase.from
+        .mockReturnValueOnce(createQueryChain(null, null))
+        .mockReturnValueOnce(createQueryChain(null, { code: '23505', message: 'idx_carrier_vehicles_user_idempotency_unique' }))
+        .mockReturnValueOnce(createQueryChain({ id: 57, matricula: '5757-CCC', idempotency_key: 'veh_key_3' }));
+      const raceRes = await fleetService.createVehicle({
+        matricula: '5757-CCC',
+        idempotency_key: 'veh_key_3',
+      });
+      expect(raceRes.id).toBe(57);
     });
   });
 

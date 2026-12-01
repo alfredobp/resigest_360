@@ -95,6 +95,11 @@ module.exports = {
     'src/lib/validations/treatmentOperations.ts',
     'src/lib/ui/tipsPreference.ts',
     'src/lib/diCenterFilter.ts',
+    'src/lib/draftStorage.ts',
+    'src/lib/validations/pickupCompliance.ts',
+    'src/services/carrierFavoriteService.ts',
+    'src/lib/validations/carrierBilling.ts',
+    'src/services/carrierBillingService.ts',
     '!src/**/*.d.ts',
   ],
   coverageReporters: ['text', 'lcov', 'clover'],
@@ -484,6 +489,36 @@ module.exports = {
       statements: 80
     },
     './src/lib/diCenterFilter.ts': {
+      branches: 80,
+      functions: 80,
+      lines: 80,
+      statements: 80
+    },
+    './src/lib/draftStorage.ts': {
+      branches: 80,
+      functions: 80,
+      lines: 80,
+      statements: 80
+    },
+    './src/lib/validations/pickupCompliance.ts': {
+      branches: 80,
+      functions: 80,
+      lines: 80,
+      statements: 80
+    },
+    './src/services/carrierFavoriteService.ts': {
+      branches: 80,
+      functions: 80,
+      lines: 80,
+      statements: 80
+    },
+    './src/lib/validations/carrierBilling.ts': {
+      branches: 80,
+      functions: 80,
+      lines: 80,
+      statements: 80
+    },
+    './src/services/carrierBillingService.ts': {
       branches: 80,
       functions: 80,
       lines: 80,

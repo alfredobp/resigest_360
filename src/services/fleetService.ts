@@ -275,7 +275,24 @@ export const fleetService = {
       throw new Error('La matrícula del vehículo es obligatoria');
     }
 
-    const payload = {
+    const idempotencyKey = vehicleData.idempotency_key?.trim() || undefined;
+    if (idempotencyKey) {
+      try {
+        const existingRes = await supabase
+          .from('carrier_vehicles')
+          .select('*')
+          .eq('user_id', user.id)
+          .eq('idempotency_key', idempotencyKey)
+          .maybeSingle();
+        if (!existingRes?.error && existingRes?.data) {
+          return existingRes.data as CarrierVehicle;
+        }
+      } catch {
+        // Ignorar si el mock o esquema aún no expone la consulta previa
+      }
+    }
+
+    const basePayload = {
       user_id: user.id,
       company_id: activeCompanyId || null,
       carrier_id: vehicleData.carrier_id || null,
@@ -297,13 +314,42 @@ export const fleetService = {
       activo: vehicleData.activo ?? true,
     };
 
-    const { data, error } = await supabase
+    const payload = idempotencyKey
+      ? { ...basePayload, idempotency_key: idempotencyKey }
+      : basePayload;
+
+    let { data, error } = await supabase
       .from('carrier_vehicles')
       .insert(payload)
       .select()
       .single();
 
+    if (error && idempotencyKey && String(error.message || '').includes('idempotency_key') && error.code !== '23505') {
+      const retryRes = await supabase
+        .from('carrier_vehicles')
+        .insert(basePayload)
+        .select()
+        .single();
+      data = retryRes.data;
+      error = retryRes.error;
+    }
+
     if (error) {
+      if (
+        idempotencyKey &&
+        (String(error.message || '').includes('idx_carrier_vehicles_user_idempotency_unique') ||
+          (error.code === '23505' && String(error.message || '').includes('idempotency_key')))
+      ) {
+        const { data: existingAfterRace } = await supabase
+          .from('carrier_vehicles')
+          .select('*')
+          .eq('user_id', user.id)
+          .eq('idempotency_key', idempotencyKey)
+          .maybeSingle();
+        if (existingAfterRace) {
+          return existingAfterRace as CarrierVehicle;
+        }
+      }
       if (error.code === '23505' || error.message?.includes('uq_carrier_vehicles_company_norm_plate')) {
         throw new Error(
           `Ya existe un vehículo activo con la matrícula ${normalizedPlate} en tu flota. Edita o selecciona la ficha existente en lugar de duplicarla.`

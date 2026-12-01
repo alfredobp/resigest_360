@@ -4,9 +4,12 @@ import {
   canManageCompanyWithMembershipRole,
   canWriteWithMembershipRole,
   getDefaultModulesForProfile,
+  getDenialNoticeMessage,
+  getDICapabilities,
   getEffectiveModules,
   getHomePathForProfile,
   getModuleLabel,
+  getPathDenialReason,
   getRequiredModuleForPath,
   isValidOperationalProfile,
   isWriteOnlyPath,
@@ -40,7 +43,7 @@ describe('moduleCatalog - Perfiles Operativos y Módulos', () => {
       expect(prodMods).not.toContain('operaciones_comerciales');
 
       const transMods = getDefaultModulesForProfile('transportista');
-      expect(transMods).toEqual(['di', 'deca', 'flota_transporte']);
+      expect(transMods).toEqual(['di', 'deca', 'flota_transporte', 'empresas', 'facturacion_transporte']);
 
       const negMods = getDefaultModulesForProfile('negociante');
       expect(negMods).toContain('archivo_cronologico');
@@ -167,6 +170,69 @@ describe('moduleCatalog - Perfiles Operativos y Módulos', () => {
           perfilOperativo: 'transportista',
         })
       ).toBe(true);
+      expect(
+        canAccessPath('/residuos/nueva-recogida', transMods, false, {
+          perfilOperativo: 'transportista',
+        })
+      ).toBe(true);
+      expect(
+        canAccessPath('/residuos/empresas', transMods, false, {
+          perfilOperativo: 'transportista',
+        })
+      ).toBe(true);
+
+      // TR-01: Razones semánticas de denegación y capacidades DI separadas
+      expect(
+        getPathDenialReason('/residuos/documentos-identificacion/nuevo', transMods, false, {
+          perfilOperativo: 'transportista',
+        })
+      ).toBe('di_emit_restricted');
+      expect(
+        getPathDenialReason('/residuos/notificaciones-previas', transMods, false, {
+          perfilOperativo: 'transportista',
+        })
+      ).toBe('nt_operator_only');
+      expect(
+        getPathDenialReason('/residuos/contratos/nuevo', prodMods, false, {
+          membershipRole: 'lectura',
+        })
+      ).toBe('read_only');
+      expect(getPathDenialReason('/platform-admin', prodMods, false)).toBe('admin_only');
+      expect(getPathDenialReason('/residuos/operaciones', prodMods, false)).toBe('operaciones_comerciales');
+      expect(getPathDenialReason('/app', transMods, false)).toBeNull();
+      expect(getPathDenialReason('/residuos/operaciones', [], true)).toBeNull();
+
+      expect(getDenialNoticeMessage('di_emit_restricted')).toContain('operador del traslado');
+      expect(getDenialNoticeMessage('nt_operator_only')).toContain('Notificaciones Previas');
+      expect(getDenialNoticeMessage('read_only')).toContain('solo lectura');
+      expect(getDenialNoticeMessage('admin_only')).toContain('administradores');
+      expect(getDenialNoticeMessage('restricted')).toContain('Acceso restringido');
+      expect(getDenialNoticeMessage('contratos')).toContain('Contratos de Tratamiento');
+
+      const carrierCaps = getDICapabilities({
+        perfilOperativo: 'transportista',
+        modules: transMods,
+        roles: ['transportista'],
+      });
+      expect(carrierCaps.canReadAssigned).toBe(true);
+      expect(carrierCaps.canPreparePickup).toBe(true);
+      expect(carrierCaps.canEmitOrPresent).toBe(false);
+      expect(carrierCaps.canAcceptOrRejectDestination).toBe(false);
+
+      const gestorCaps = getDICapabilities({
+        perfilOperativo: 'gestor_rp',
+        modules: getDefaultModulesForProfile('gestor_rp'),
+        roles: ['gestor'],
+      });
+      expect(gestorCaps.canEmitOrPresent).toBe(true);
+      expect(gestorCaps.canAcceptOrRejectDestination).toBe(true);
+
+      // TR-07: empresas garantizado en transportistas legados sin 'empresas' en modulos_activos
+      const legacyCarrierMods = getEffectiveModules({
+        perfil_operativo: 'transportista',
+        modulos_activos: ['di', 'deca', 'flota_transporte'],
+      });
+      expect(legacyCarrierMods).toContain('empresas');
     });
   });
 });

@@ -200,7 +200,19 @@ export const ONBOARDING_TOURS: Record<CompanyRole, OnboardingTourStep[]> = {
       popover: {
         title: 'Bienvenido al modo Transportista',
         description:
-          'Desde el Centro de Control supervisarás tus traslados en curso, alertas de documentación y avisos urgentes.',
+          'Tu inicio operativo prioriza tus portes del día, actuaciones pendientes y accesos de un toque, dejando las estadísticas en una pestaña secundaria.',
+        side: 'bottom',
+        align: 'start',
+      },
+    },
+    {
+      id: 'transportista-new-pickup',
+      route: '/app',
+      element: '[data-tour="carrier-new-pickup"]',
+      popover: {
+        title: 'Prepara una nueva recogida en 1 toque',
+        description:
+          'Abre el asistente guiado de 6 pasos para seleccionar cliente, residuo, destino, vehículo y generar tu DeCA con autoguardado y favoritos.',
         side: 'bottom',
         align: 'start',
       },
@@ -212,12 +224,23 @@ export const ONBOARDING_TOURS: Record<CompanyRole, OnboardingTourStep[]> = {
       popover: {
         title: 'Tus módulos principales',
         description:
-        'En el menú lateral tienes acceso directo a Mi Empresa, Mi Flota, Control DeCA, Documentos de Identificación e Integraciones e-SIR / SIRA.',
+          'Accede a Nueva recogida, Vista Conductor, Control DeCA, Consulta de DIs asignados, Mi Flota y Mis Clientes y Destinos.',
         side: 'right',
         align: 'start',
       },
     },
-    ...SHARED_COMPANY_PROFILE_STEPS,
+    {
+      id: 'transportista-mi-empresa',
+      route: '/residuos/mi-empresa',
+      element: '[data-tour="mi-empresa-tipo"]',
+      popover: {
+        title: 'Datos de empresa y habilitación de transporte',
+        description:
+          'Registra tu CIF, NIMA y número de autorización/inscripción para que aparezcan con referencia verificable en tus PDFs DeCA.',
+        side: 'bottom',
+        align: 'start',
+      },
+    },
     {
       id: 'transportista-flota',
       route: '/residuos/flota',
@@ -225,7 +248,19 @@ export const ONBOARDING_TOURS: Record<CompanyRole, OnboardingTourStep[]> = {
       popover: {
         title: 'Mi Flota y Conductores',
         description:
-          'Da de alta vehículos propios (tractoras, remolques, cisternas), conductores y controla vencimientos de ITV, Seguro y ADR.',
+          'Da de alta vehículos propios (con recuperación automática de borrador ante recargas), conductores y controla vencimientos de ITV, Seguro, ADR y CAP.',
+        side: 'bottom',
+        align: 'start',
+      },
+    },
+    {
+      id: 'transportista-asistente-recogida',
+      route: '/residuos/nueva-recogida',
+      element: '[data-tour="pickup-wizard-header"]',
+      popover: {
+        title: 'Asistente de Nueva Recogida (6 pasos)',
+        description:
+          'Prepara recogidas habituales o repite un favorito en segundos. El asistente distingue qué corresponde al transportista y qué debe emitir el operador del traslado (RD 553/2020).',
         side: 'bottom',
         align: 'start',
       },
@@ -237,12 +272,35 @@ export const ONBOARDING_TOURS: Record<CompanyRole, OnboardingTourStep[]> = {
       popover: {
         title: 'Control DeCA en tránsito',
         description:
-          'Genera hojas de ruta DeCA, consulta códigos QR para conductores y controla las entregas en tiempo real.',
+          'Consulta tus hojas de ruta DeCA, códigos QR para inspección en carretera, versionado trazable, repetición de servicios y descarga PDF oficial.',
         side: 'bottom',
         align: 'start',
       },
     },
-    ...SHARED_DI_NT_STEPS,
+    {
+      id: 'transportista-di-consulta',
+      route: '/residuos/documentos-identificacion',
+      element: '[data-tour="di-header"]',
+      popover: {
+        title: 'Consulta de DIs asignados',
+        description:
+          'Revisa los Documentos de Identificación emitidos por operadores en los que figuras como transportista, firma la carga y genera el DeCA vinculado.',
+        side: 'bottom',
+        align: 'start',
+      },
+    },
+    {
+      id: 'transportista-facturacion',
+      route: '/residuos/facturacion-transporte',
+      element: '[data-tour="carrier-billing-header"]',
+      popover: {
+        title: 'Facturación y Cobros de Transporte',
+        description:
+          'Valora tus servicios con tarifas, esperas y peajes, emite facturas individuales o recapitulativas mensuales revisadas y registra cobros parciales o devoluciones.',
+        side: 'bottom',
+        align: 'start',
+      },
+    },
     {
       id: 'transportista-calendario',
       route: '/residuos/calendario',
@@ -250,7 +308,7 @@ export const ONBOARDING_TOURS: Record<CompanyRole, OnboardingTourStep[]> = {
       popover: {
         title: 'Calendario Operativo',
         description:
-          'Visualiza en formato calendario tus traslados DI, NTs, portes DeCA, caducidades de contratos, ITV, seguros y ADR/CAP.',
+          'Visualiza tus portes DeCA, traslados DI asignados y vencimientos de ITV, seguros, ADR y CAP.',
         side: 'bottom',
         align: 'start',
       },

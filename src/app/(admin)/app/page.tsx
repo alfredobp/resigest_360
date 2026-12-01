@@ -19,13 +19,14 @@ import {
   ProfileKpiGrid,
   ProfileShortcutsCard,
 } from '@/components/dashboard/profiles/ProfileDashboardSections';
+import CarrierOperationalHome from '@/components/dashboard/profiles/CarrierOperationalHome';
 import ScrapYardEntryModal from '@/components/residuos/ScrapYardEntryModal';
 import fleetService from '@/services/fleetService';
 import {
   getDriverComplianceAlerts,
   getVehicleComplianceAlerts,
 } from '@/lib/validations/fleetValidation';
-import { AlertTriangle, Truck, ChevronDown, ChevronUp, Plus, Smartphone, Scale, CheckCircle2, ArrowRight } from 'lucide-react';
+import { AlertTriangle, Truck, ChevronDown, ChevronUp, Plus, Scale, CheckCircle2, ArrowRight } from 'lucide-react';
 import type { AppModule, FleetComplianceAlert, OperationalProfile } from '@/types/wasteManagement';
 
 export default function ExecutiveDashboardPage() {
@@ -34,6 +35,7 @@ export default function ExecutiveDashboardPage() {
   const {
     tenant,
     loading: tenantLoading,
+    activeCompany,
     activeCompanyId,
     perfilOperativo,
     isPlatformAdmin,
@@ -223,18 +225,18 @@ export default function ExecutiveDashboardPage() {
                 <Button
                   variant="outline"
                   size="sm"
-                  onClick={() => router.push('/transporte')}
-                  startIcon={<Smartphone className="w-4 h-4" />}
-                >
-                  Vista Conductor
-                </Button>
-                <Button
-                  variant="primary"
-                  size="sm"
                   onClick={() => router.push('/residuos/flota')}
                   startIcon={<Truck className="w-4 h-4" />}
                 >
                   Mi Flota
+                </Button>
+                <Button
+                  variant="primary"
+                  size="sm"
+                  onClick={() => router.push('/residuos/nueva-recogida')}
+                  startIcon={<Plus className="w-4 h-4" />}
+                >
+                  Nueva recogida
                 </Button>
               </>
             ) : effectiveProfile === 'negociante' ? (
@@ -543,98 +545,140 @@ export default function ExecutiveDashboardPage() {
           </div>
         )}
 
-        {/* 4 GRANDES BLOQUES DE KPIS ADAPTADOS AL PERFIL */}
-        <ProfileKpiGrid
-          profile={effectiveProfile}
-          data={data}
-          canViewCommercial={canCreateOp}
-        />
-
-        {/* FILA INTERMEDIA: GRÁFICO EVOLUTIVO Y COMPOSICIÓN / ESTADOS */}
-        <div className="grid grid-cols-12 gap-6">
-          {/* Gráfico Mensual Interactivo */}
-          <div className="col-span-12 xl:col-span-8">
-            <MonthlyWasteChart
-              chartsData={chartsData}
+        {/* TR-05: En perfil Transportista priorizamos Nueva recogida, servicios del día y pendientes; estadísticas en pestaña secundaria */}
+        {effectiveProfile === 'transportista' ? (
+          <CarrierOperationalHome
+            activeCompany={activeCompany}
+            activeCompanyId={activeCompanyId}
+            recentDIs={recentDIs}
+            fleetAlerts={fleetAlerts}
+            statisticsSection={
+              <>
+                <ProfileKpiGrid
+                  profile={effectiveProfile}
+                  data={data}
+                  canViewCommercial={canCreateOp}
+                />
+                <div className="grid grid-cols-12 gap-6">
+                  <div className="col-span-12 xl:col-span-8">
+                    <MonthlyWasteChart
+                      chartsData={chartsData}
+                      profile={effectiveProfile}
+                      canViewCommercial={canCreateOp}
+                      selectedYear={selectedYear}
+                      onYearChange={handleChartYearChange}
+                      loading={chartsLoading}
+                    />
+                  </div>
+                  <div className="col-span-12 xl:col-span-4">
+                    <WasteCompositionChart
+                      topLER={residuos.topLER}
+                      totalToneladas={residuos.totalToneladas}
+                      diStatus={chartsData?.diStatusDistribution}
+                      selectedYear={selectedYear}
+                      canViewChrono={canViewChrono}
+                    />
+                  </div>
+                </div>
+              </>
+            }
+          />
+        ) : (
+          <>
+            {/* 4 GRANDES BLOQUES DE KPIS ADAPTADOS AL PERFIL */}
+            <ProfileKpiGrid
               profile={effectiveProfile}
+              data={data}
               canViewCommercial={canCreateOp}
-              selectedYear={selectedYear}
-              onYearChange={handleChartYearChange}
-              loading={chartsLoading}
             />
-          </div>
 
-          {/* Composición Top LER y Estado de Traslados (DI) */}
-          <div className="col-span-12 xl:col-span-4">
-            <WasteCompositionChart
-              topLER={residuos.topLER}
-              totalToneladas={residuos.totalToneladas}
-              diStatus={chartsData?.diStatusDistribution}
-              selectedYear={selectedYear}
-              canViewChrono={canViewChrono}
-            />
-          </div>
-        </div>
-
-        {/* FILA INFERIOR: TRASLADOS RECIENTES Y ACCESOS RÁPIDOS */}
-        <div className="grid grid-cols-12 gap-5">
-          <div className="col-span-12 lg:col-span-8">
-            <div className="rounded-[10px] border border-slate-200 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)] p-4 dark:border-slate-800 dark:bg-[#111827] sm:p-5 space-y-3">
-              <div className="flex items-center justify-between pb-3 border-b border-slate-200/80 dark:border-slate-800">
-                <h3 className="text-[13.5px] font-semibold tracking-tight text-slate-900 dark:text-slate-100">
-                  Últimos Traslados y Documentos de Identificación
-                </h3>
-                <Link href="/residuos/documentos-identificacion" className="text-xs text-brand-600 dark:text-brand-400 font-semibold hover:underline">
-                  Ver todos →
-                </Link>
+            {/* FILA INTERMEDIA: GRÁFICO EVOLUTIVO Y COMPOSICIÓN / ESTADOS */}
+            <div className="grid grid-cols-12 gap-6">
+              {/* Gráfico Mensual Interactivo */}
+              <div className="col-span-12 xl:col-span-8">
+                <MonthlyWasteChart
+                  chartsData={chartsData}
+                  profile={effectiveProfile}
+                  canViewCommercial={canCreateOp}
+                  selectedYear={selectedYear}
+                  onYearChange={handleChartYearChange}
+                  loading={chartsLoading}
+                />
               </div>
 
-              <div className="space-y-3">
-                {recentDIs.length === 0 ? (
-                  <p className="text-xs text-gray-500 text-center py-4">No hay traslados recientes registrados.</p>
-                ) : (
-                  recentDIs.map((di) => (
-                    <div key={di.id} className="flex items-center justify-between p-2.5 rounded-xl hover:bg-gray-50 dark:hover:bg-gray-800/50 transition-colors">
-                      <Link href={`/residuos/documentos-identificacion/${di.id}`} className="space-y-0.5">
-                        <div className="flex items-center gap-2">
-                          <span className="font-mono font-bold text-xs text-gray-900 dark:text-white">
-                            {di.numero_documento}
-                          </span>
-                          {di.estado_traslado && (
-                            <span className="text-[10px] bg-brand-50 text-brand-700 dark:bg-brand-900/30 dark:text-brand-400 px-2 py-0.5 rounded-full font-semibold">
-                              {di.estado_traslado}
-                            </span>
-                          )}
-                        </div>
-                        <p className="text-[11px] text-slate-500 dark:text-slate-400 flex items-center gap-1 flex-wrap">
-                          <span>{di.productor_razon_social}</span>
-                          <ArrowRight className="w-3 h-3 text-slate-400 shrink-0" aria-hidden="true" />
-                          <span>{di.gestor_razon_social}</span>
-                        </p>
-                      </Link>
-
-                      <div className="text-right">
-                        <span className="text-[11px] text-gray-400">
-                          {new Date(di.fecha_documento).toLocaleDateString('es-ES')}
-                        </span>
-                        <div>
-                          <Link href={`/residuos/documentos-identificacion/${di.id}`} className="text-xs text-brand-600 dark:text-brand-400 hover:underline font-medium">
-                            Detalle
-                          </Link>
-                        </div>
-                      </div>
-                    </div>
-                  ))
-                )}
+              {/* Composición Top LER y Estado de Traslados (DI) */}
+              <div className="col-span-12 xl:col-span-4">
+                <WasteCompositionChart
+                  topLER={residuos.topLER}
+                  totalToneladas={residuos.totalToneladas}
+                  diStatus={chartsData?.diStatusDistribution}
+                  selectedYear={selectedYear}
+                  canViewChrono={canViewChrono}
+                />
               </div>
             </div>
-          </div>
 
-          {/* Acceso Rápido a Módulos Clave según perfil */}
-          <div className="col-span-12 lg:col-span-4">
-            <ProfileShortcutsCard hasModule={effectiveHasModule} />
-          </div>
-        </div>
+            {/* FILA INFERIOR: TRASLADOS RECIENTES Y ACCESOS RÁPIDOS */}
+            <div className="grid grid-cols-12 gap-5">
+              <div className="col-span-12 lg:col-span-8">
+                <div className="rounded-[10px] border border-slate-200 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)] p-4 dark:border-slate-800 dark:bg-[#111827] sm:p-5 space-y-3">
+                  <div className="flex items-center justify-between pb-3 border-b border-slate-200/80 dark:border-slate-800">
+                    <h3 className="text-[13.5px] font-semibold tracking-tight text-slate-900 dark:text-slate-100">
+                      Últimos Traslados y Documentos de Identificación
+                    </h3>
+                    <Link href="/residuos/documentos-identificacion" className="text-xs text-brand-600 dark:text-brand-400 font-semibold hover:underline">
+                      Ver todos →
+                    </Link>
+                  </div>
+
+                  <div className="space-y-3">
+                    {recentDIs.length === 0 ? (
+                      <p className="text-xs text-gray-500 text-center py-4">No hay traslados recientes registrados.</p>
+                    ) : (
+                      recentDIs.map((di) => (
+                        <div key={di.id} className="flex items-center justify-between p-2.5 rounded-xl hover:bg-gray-50 dark:hover:bg-gray-800/50 transition-colors">
+                          <Link href={`/residuos/documentos-identificacion/${di.id}`} className="space-y-0.5">
+                            <div className="flex items-center gap-2">
+                              <span className="font-mono font-bold text-xs text-gray-900 dark:text-white">
+                                {di.numero_documento}
+                              </span>
+                              {di.estado_traslado && (
+                                <span className="text-[10px] bg-brand-50 text-brand-700 dark:bg-brand-900/30 dark:text-brand-400 px-2 py-0.5 rounded-full font-semibold">
+                                  {di.estado_traslado}
+                                </span>
+                              )}
+                            </div>
+                            <p className="text-[11px] text-slate-500 dark:text-slate-400 flex items-center gap-1 flex-wrap">
+                              <span>{di.productor_razon_social}</span>
+                              <ArrowRight className="w-3 h-3 text-slate-400 shrink-0" aria-hidden="true" />
+                              <span>{di.gestor_razon_social}</span>
+                            </p>
+                          </Link>
+
+                          <div className="text-right">
+                            <span className="text-[11px] text-gray-400">
+                              {new Date(di.fecha_documento).toLocaleDateString('es-ES')}
+                            </span>
+                            <div>
+                              <Link href={`/residuos/documentos-identificacion/${di.id}`} className="text-xs text-brand-600 dark:text-brand-400 hover:underline font-medium">
+                                Detalle
+                              </Link>
+                            </div>
+                          </div>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              {/* Acceso Rápido a Módulos Clave según perfil */}
+              <div className="col-span-12 lg:col-span-4">
+                <ProfileShortcutsCard hasModule={effectiveHasModule} />
+              </div>
+            </div>
+          </>
+        )}
 
         {/* Modal de Entrada de Báscula / Recepción Multimaterial (Chatarrería) */}
         <ScrapYardEntryModal

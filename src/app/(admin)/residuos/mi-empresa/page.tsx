@@ -884,6 +884,18 @@ export default function MiEmpresaPage() {
                               className="rounded border-slate-300 disabled:opacity-60"
                             />
                             <span>{MODULE_LABELS[mod]}</span>
+                            <span className="flex flex-col">
+                              <span>
+                                {formData.perfil_operativo === 'transportista' && mod === 'empresas'
+                                  ? 'Mis Clientes y Destinos'
+                                  : MODULE_LABELS[mod]}
+                              </span>
+                              {formData.perfil_operativo === 'transportista' && mod === 'di' && (
+                                <span className="text-[10px] font-normal text-slate-500 dark:text-slate-400">
+                                  Consulta y seguimiento de DIs asignados (emisión reservada al operador)
+                                </span>
+                              )}
+                            </span>
                           </label>
                         );
                       })}

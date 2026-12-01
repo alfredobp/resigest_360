@@ -216,5 +216,43 @@ describe('emailService - Envío y Plantillas de Correo', () => {
       await sendSupportTicketEmails(ticketBaja);
       expect(mockSend).toHaveBeenCalledTimes(4); // 2 llamadas por cada ticket
     });
+
+    it('TR-08: incluye servicio vinculado, contexto técnico y adjuntos en el correo al equipo', async () => {
+      mockSend.mockResolvedValue({ data: { id: 'ticket-att-id' }, error: null });
+
+      const result = await sendSupportTicketEmails({
+        ticketId: 'TICK-2026-9999',
+        name: 'Miguel Conductor',
+        email: 'miguel@transporte.es',
+        company: 'Trans Cádiz S.L.',
+        modulo: 'Control DeCA y Transporte',
+        priority: 'alta',
+        subject: 'Incidencia en porte',
+        message: 'Adjunto captura de pantalla.',
+        serviceType: 'deca',
+        serviceReference: 'DECA-2026-00002',
+        clientContext: { route: '/transporte', viewport: '390x844' },
+        attachments: [
+          {
+            filename: 'evidencia.png',
+            content: Buffer.from('png'),
+            contentType: 'image/png',
+          },
+        ],
+      });
+
+      expect(result.teamResult.success).toBe(true);
+      expect(mockSend).toHaveBeenCalledWith(
+        expect.objectContaining({
+          html: expect.stringContaining('DECA-2026-00002'),
+          attachments: [
+            expect.objectContaining({
+              filename: 'evidencia.png',
+              contentType: 'image/png',
+            }),
+          ],
+        })
+      );
+    });
   });
 });

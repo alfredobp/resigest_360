@@ -264,6 +264,22 @@ describe('Supabase Middleware updateSession', () => {
       const signinRes = await updateSession(new NextRequest('https://resigest360.com/signin'));
       expect(signinRes.status).toBe(307);
       expect(signinRes.headers.get('location')).toBe('https://resigest360.com/app');
+
+      // TR-01: Bloqueo a /residuos/documentos-identificacion/nuevo devuelve motivo preciso di_emit_restricted (no ?denied=di)
+      const newDiRes = await updateSession(
+        new NextRequest('https://resigest360.com/residuos/documentos-identificacion/nuevo')
+      );
+      expect(newDiRes.status).toBe(307);
+      expect(newDiRes.headers.get('location')).toBe(
+        'https://resigest360.com/app?denied=di_emit_restricted'
+      );
+
+      // P25: /manifest.webmanifest accesible sin sesión
+      mockGetUser.mockResolvedValueOnce({ data: { user: null }, error: null });
+      const manifestRes = await updateSession(
+        new NextRequest('https://resigest360.com/manifest.webmanifest')
+      );
+      expect(manifestRes.status).toBe(200);
     });
   });
 });

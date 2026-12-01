@@ -17,6 +17,9 @@ import {
   Download,
   LayoutDashboard,
   Share2,
+  Plus,
+  LifeBuoy,
+  Users,
 } from 'lucide-react';
 import { useTenant } from '@/context/TenantContext';
 import { decaService, filterVigenteServices } from '@/services/decaService';
@@ -25,9 +28,11 @@ import { identificationDocumentService } from '@/services/identificationDocument
 import { companyService } from '@/services/companyService';
 import { createClient } from '@/lib/supabase/client';
 import { toast } from '@/context/ToastContext';
-import { getModuleLabel } from '@/lib/profiles/moduleCatalog';
+import { getDenialNoticeMessage } from '@/lib/profiles/moduleCatalog';
+import { purgeDrafts } from '@/lib/draftStorage';
+import CarrierMobileNav from '@/components/transporte/CarrierMobileNav';
 import type { DecaDocument } from '@/types/deca';
-import type { AppModule, IdentificationDocument } from '@/types/wasteManagement';
+import type { IdentificationDocument } from '@/types/wasteManagement';
 
 function DeniedQueryNotice() {
   const router = useRouter();
@@ -36,8 +41,7 @@ function DeniedQueryNotice() {
   useEffect(() => {
     const denied = searchParams.get('denied');
     if (denied) {
-      const label = denied === 'restricted' ? 'solicitado' : getModuleLabel(denied as AppModule);
-      toast.warning(`Módulo no disponible: "${label}" no está habilitado para el perfil Transportista.`);
+      toast.warning(getDenialNoticeMessage(denied));
       router.replace('/transporte');
     }
   }, [searchParams, router]);
@@ -139,6 +143,9 @@ export default function TransporteMobileHomePage() {
   };
 
   const handleSignOut = async () => {
+    if (tenant?.userId) {
+      purgeDrafts({ userId: tenant.userId });
+    }
     companyService.setActiveCompanyId(null);
     const supabase = createClient();
     await supabase.auth.signOut();
@@ -182,16 +189,16 @@ export default function TransporteMobileHomePage() {
           <div className="flex items-center gap-1.5">
             <Link
               href="/app"
-              className="inline-flex items-center gap-1.5 px-2.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
+              className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center gap-1.5 px-3 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
               aria-label="Ir al Dashboard"
             >
               <LayoutDashboard className="w-4 h-4" />
-              <span className="hidden sm:inline">Dashboard</span>
+              <span className="hidden sm:inline">Inicio</span>
             </Link>
             <button
               type="button"
               onClick={loadTransportData}
-              className="p-2 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+              className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-xl border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 cursor-pointer"
               aria-label="Actualizar servicios"
             >
               <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
@@ -199,7 +206,7 @@ export default function TransporteMobileHomePage() {
             <button
               type="button"
               onClick={handleSignOut}
-              className="p-2 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+              className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-xl border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 cursor-pointer"
               aria-label="Cerrar sesión"
             >
               <LogOut className="w-4 h-4" />
@@ -208,7 +215,15 @@ export default function TransporteMobileHomePage() {
         </div>
       </header>
 
-      <main className="max-w-lg mx-auto px-4 pt-5 space-y-6">
+      <main className="max-w-lg mx-auto px-4 pt-5 pb-8 space-y-6">
+        {/* TR-02: Acción principal Nueva recogida en 1 toque (>= 48px táctil) */}
+        <Link
+          href="/residuos/nueva-recogida"
+          className="w-full min-h-[52px] flex items-center justify-center gap-2.5 px-5 py-3.5 rounded-2xl bg-brand-600 hover:bg-brand-700 text-white text-sm font-bold shadow-md transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
+        >
+          <Plus className="w-5 h-5" />
+          <span>Nueva recogida</span>
+        </Link>
         {/* Resumen rápido con accesos por pestaña */}
         <div className="grid grid-cols-3 gap-2.5">
           <button
@@ -259,12 +274,12 @@ export default function TransporteMobileHomePage() {
             </Link>
           </div>
 
-          {/* Selector de Pestañas Táctil */}
+          {/* Selector de Pestañas Táctil (>= 44px) */}
           <div className="flex rounded-xl bg-slate-200/80 dark:bg-slate-800/80 p-1">
             <button
               type="button"
               onClick={() => setActiveTab('activos')}
-              className={`flex-1 flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg text-xs font-bold transition cursor-pointer ${activeTab === 'activos'
+              className={`min-h-[44px] flex-1 flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-lg text-xs font-bold transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 ${activeTab === 'activos'
                   ? 'bg-white dark:bg-slate-900 text-blue-600 dark:text-blue-400 shadow-sm'
                   : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                 }`}
@@ -278,7 +293,7 @@ export default function TransporteMobileHomePage() {
             <button
               type="button"
               onClick={() => setActiveTab('finalizados')}
-              className={`flex-1 flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg text-xs font-bold transition cursor-pointer ${activeTab === 'finalizados'
+              className={`min-h-[44px] flex-1 flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-lg text-xs font-bold transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 ${activeTab === 'finalizados'
                   ? 'bg-white dark:bg-slate-900 text-emerald-600 dark:text-emerald-400 shadow-sm'
                   : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                 }`}
@@ -377,11 +392,11 @@ export default function TransporteMobileHomePage() {
                       ) : null}
                     </div>
 
-                    {/* Botones grandes táctiles */}
+                    {/* Botones grandes táctiles (TR-09: >= 44px de alto) */}
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1">
                       <Link
                         href={`/mobile/deca/${deca.token}`}
-                        className="flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-sm transition"
+                        className="min-h-[44px] flex items-center justify-center gap-2 py-3 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-sm transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                       >
                         <QrCode className="w-4 h-4" />
                         Mostrar QR / DeCA
@@ -390,7 +405,7 @@ export default function TransporteMobileHomePage() {
                       <button
                         type="button"
                         onClick={() => handleShareDeca(deca)}
-                        className="flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 text-xs font-bold shadow-sm transition cursor-pointer"
+                        className="min-h-[44px] flex items-center justify-center gap-2 py-3 px-4 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 text-xs font-bold shadow-sm transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-500"
                       >
                         <Share2 className="w-4 h-4" />
                         Compartir
@@ -400,11 +415,27 @@ export default function TransporteMobileHomePage() {
                         type="button"
                         disabled={busyId === deca.id}
                         onClick={() => handleFinalizeDeca(deca.id)}
-                        className="flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-bold shadow-sm transition cursor-pointer"
+                        className="min-h-[44px] flex items-center justify-center gap-2 py-3 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-bold shadow-sm transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
                       >
                         <CheckCircle2 className="w-4 h-4" />
                         {busyId === deca.id ? 'Finalizando...' : 'Finalizar Entrega'}
                       </button>
+                    </div>
+                    <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-100 dark:border-slate-800 text-xs">
+                      <Link
+                        href={`/residuos/nueva-recogida?repeatDecaId=${deca.id}`}
+                        className="min-h-[44px] inline-flex items-center gap-1.5 px-2 font-semibold text-slate-600 dark:text-slate-300 hover:text-brand-600"
+                      >
+                        <RefreshCw className="w-3.5 h-3.5" />
+                        Repetir servicio
+                      </Link>
+                      <Link
+                        href={`/support?serviceType=deca&serviceId=${deca.id}&serviceRef=${encodeURIComponent(deca.numero_deca)}`}
+                        className="min-h-[44px] inline-flex items-center gap-1.5 px-2 font-semibold text-amber-700 dark:text-amber-400 hover:underline"
+                      >
+                        <LifeBuoy className="w-3.5 h-3.5" />
+                        Reportar incidencia
+                      </Link>
                     </div>
                   </div>
                 ))}
@@ -488,25 +519,41 @@ export default function TransporteMobileHomePage() {
                       </p>
                     )}
 
-                    {/* Botones de acción móvil: Ver QR y Descargar PDF custodiado */}
+                    {/* Botones de acción móvil: Ver QR y Descargar PDF custodiado (>= 44px) */}
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
                       <Link
                         href={`/mobile/deca/${deca.token}`}
-                        className="flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold shadow-sm transition"
+                        className="min-h-[44px] flex items-center justify-center gap-2 py-3 px-4 rounded-xl bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold shadow-sm transition"
                       >
                         <QrCode className="w-4 h-4" />
                         Ver DeCA / QR
                       </Link>
 
                       <a
-                        href={`/api/deca/${deca.token}`}
+                        href={`/api/deca/${deca.token}?download=1`}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-sm transition"
+                        className="min-h-[44px] flex items-center justify-center gap-2 py-3 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-sm transition"
                       >
                         <Download className="w-4 h-4" />
                         Descargar PDF Oficial
                       </a>
+                    </div>
+                    <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-100 dark:border-slate-800 text-xs">
+                      <Link
+                        href={`/residuos/nueva-recogida?repeatDecaId=${deca.id}`}
+                        className="min-h-[44px] inline-flex items-center gap-1.5 px-2 font-semibold text-slate-600 dark:text-slate-300 hover:text-brand-600"
+                      >
+                        <RefreshCw className="w-3.5 h-3.5" />
+                        Repetir servicio
+                      </Link>
+                      <Link
+                        href={`/support?serviceType=deca&serviceId=${deca.id}&serviceRef=${encodeURIComponent(deca.numero_deca)}`}
+                        className="min-h-[44px] inline-flex items-center gap-1.5 px-2 font-semibold text-amber-700 dark:text-amber-400 hover:underline"
+                      >
+                        <LifeBuoy className="w-3.5 h-3.5" />
+                        Ayuda
+                      </Link>
                     </div>
                   </div>
                 ))}
@@ -567,7 +614,7 @@ export default function TransporteMobileHomePage() {
                   <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-slate-100 dark:border-slate-800">
                     <Link
                       href={`/residuos/documentos-identificacion/${di.id}`}
-                      className="flex-1 inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 text-xs font-semibold transition"
+                      className="min-h-[44px] flex-1 inline-flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 text-xs font-semibold transition"
                     >
                       <span>Ver Ficha DI</span>
                       <ArrowRight className="w-3.5 h-3.5" />
@@ -575,7 +622,7 @@ export default function TransporteMobileHomePage() {
                     {linkedDeca ? (
                       <Link
                         href={`/mobile/deca/${linkedDeca.token}`}
-                        className="flex-1 inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition"
+                        className="min-h-[44px] flex-1 inline-flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition"
                       >
                         <QrCode className="w-3.5 h-3.5" />
                         <span>Ver DeCA ({linkedDeca.numero_deca})</span>
@@ -585,7 +632,7 @@ export default function TransporteMobileHomePage() {
                         type="button"
                         disabled={busyId === di.id}
                         onClick={() => handleGenerateDecaFromDI(di)}
-                        className="flex-1 inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-xs font-bold transition cursor-pointer"
+                        className="min-h-[44px] flex-1 inline-flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-xs font-bold transition cursor-pointer"
                       >
                         <Truck className="w-3.5 h-3.5" />
                         <span>{busyId === di.id ? 'Generando DeCA...' : 'Generar DeCA desde DI'}</span>
@@ -598,24 +645,39 @@ export default function TransporteMobileHomePage() {
                   </div>
                 </section>
 
-                {/* Accesos secundarios de transportista */}
+                {/* Accesos secundarios de transportista (TR-04: enlace directo a /residuos/flota) */}
                 <section className="grid grid-cols-2 gap-2.5 pt-2">
                   <Link
-                    href="/residuos/transportistas"
-                    className="flex items-center gap-2 p-3.5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200"
+                    href="/residuos/flota"
+                    className="min-h-[48px] flex items-center gap-2 p-3.5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200"
                   >
-                    <Clock className="w-4 h-4 text-blue-600" />
+                    <Truck className="w-4 h-4 text-blue-600 shrink-0" />
                     <span>Mi Flota y Vehículos</span>
                   </Link>
                   <Link
-                    href="/residuos/mi-empresa"
-                    className="flex items-center gap-2 p-3.5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200"
+                    href="/residuos/empresas"
+                    className="min-h-[48px] flex items-center gap-2 p-3.5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200"
                   >
-                    <Building2 className="w-4 h-4 text-blue-600" />
+                    <Users className="w-4 h-4 text-blue-600 shrink-0" />
+                    <span>Clientes y Destinos</span>
+                  </Link>
+                  <Link
+                    href="/residuos/mi-empresa"
+                    className="min-h-[48px] flex items-center gap-2 p-3.5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200"
+                  >
+                    <Building2 className="w-4 h-4 text-blue-600 shrink-0" />
                     <span>Datos de Mi Empresa</span>
+                  </Link>
+                  <Link
+                    href="/support"
+                    className="min-h-[48px] flex items-center gap-2 p-3.5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200"
+                  >
+                    <LifeBuoy className="w-4 h-4 text-amber-600 shrink-0" />
+                    <span>Ayuda y Soporte</span>
                   </Link>
                 </section>
               </main>
+      <CarrierMobileNav />
     </div>
           );
 }

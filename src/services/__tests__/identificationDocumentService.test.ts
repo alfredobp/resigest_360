@@ -1798,6 +1798,35 @@ describe('identificationDocumentService - Entidad Documentos de Identificación 
           spyUpdate.mockRestore();
         });
 
+        it('TR-01 / P27: create bloquea la emisión de DI por un perfil exclusivo Transportista (RD 553/2020)', async () => {
+          mockSupabase.auth.getUser.mockResolvedValue({ data: { user: { id: 'usr-trans-only' } } });
+          const carrierCompany = {
+            id: 77,
+            user_id: 'usr-trans-only',
+            tipo_empresa: 'transportista',
+            perfil_operativo: 'transportista',
+            roles: ['transportista'],
+          };
+          mockSupabase.from.mockReturnValueOnce({
+            select: jest.fn().mockReturnValue({
+              eq: jest.fn().mockReturnValue({
+                eq: jest.fn().mockReturnValue({
+                  maybeSingle: jest.fn().mockResolvedValue({ data: carrierCompany, error: null }),
+                }),
+                maybeSingle: jest.fn().mockResolvedValue({ data: carrierCompany, error: null }),
+              }),
+            }),
+          });
+
+          await expect(
+            identificationDocumentService.create({
+              codigo_ler: '15 01 03',
+              cantidad: 1000,
+              unidad: 'kg',
+            })
+          ).rejects.toThrow('Acceso denegado (RD 553/2020)');
+        });
+
         it('rectifyDocument y parseDIRectificationHistory registran y extraen versiones inmutables de rectificación (P09 / X05)', async () => {
           const { parseDIRectificationHistory } = await import('../identificationDocumentService');
           expect(parseDIRectificationHistory(null)).toEqual([]);

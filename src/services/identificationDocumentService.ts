@@ -559,6 +559,14 @@ export const identificationDocumentService = {
       throw new Error('Usuario no autenticado');
     }
 
+    // TR-01 / P27: Bloquear emisión de DI como operador por perfiles exclusivos de transportista (RD 553/2020)
+    const activeCompany = await resolveActiveCompanyForDI(user.id);
+    if (isCallerTransportistaOnly(activeCompany)) {
+      throw new Error(
+        'Acceso denegado (RD 553/2020): el perfil Transportista no puede emitir Documentos de Identificación como operador del traslado. Utiliza «Nueva recogida» para preparar tu servicio y emitir el DeCA.'
+      );
+    }
+
     const { numero_documento: _ignoredDocNumber, ...insertData } = documentData;
     void _ignoredDocNumber;
 

@@ -1,6 +1,6 @@
 import { createServerClient } from '@supabase/ssr'
 import { NextResponse, type NextRequest } from 'next/server'
-import { canAccessPath, getRequiredModuleForPath } from '@/lib/profiles/moduleCatalog'
+import { canAccessPath, getPathDenialReason } from '@/lib/profiles/moduleCatalog'
 import { ACTIVE_COMPANY_COOKIE, resolveTenantContext } from '@/services/tenantContextService'
 
 // Rutas API accesibles sin sesión (formulario comercial, descarga de inspección DeCA, firma pública DI, portal PWA conductor)
@@ -96,7 +96,8 @@ export async function updateSession(request: NextRequest) {
     !pathname.startsWith('/mockups/') && // Design mockups showcase
     !pathname.startsWith('/mobile/deca/') && // Public driver view for DeCA inspection
     !pathname.startsWith('/mobile/conductor') && // Accessory Driver PWA portal (uses driver cookie)
-    pathname !== '/sw.js'
+    pathname !== '/sw.js' &&
+    pathname !== '/manifest.webmanifest'
   ) {
     // Store the original URL to redirect back after login
     const url = request.nextUrl.clone()
@@ -195,10 +196,18 @@ export async function updateSession(request: NextRequest) {
           perfilOperativo: tenantCtx.perfilOperativo,
         })
       ) {
-        const requiredModule = getRequiredModuleForPath(pathname)
+        const denialReason = getPathDenialReason(
+          pathname,
+          tenantCtx.activeModules,
+          hasUnrestrictedAdminBypass,
+          {
+            membershipRole: tenantCtx.membershipRole,
+            perfilOperativo: tenantCtx.perfilOperativo,
+          }
+        )
         const url = request.nextUrl.clone()
         url.pathname = tenantCtx.homePath
-        url.searchParams.set('denied', requiredModule || 'restricted')
+        url.searchParams.set('denied', denialReason || 'restricted')
         return redirectWithSupabaseCookies(url, supabaseResponse)
       }
     }

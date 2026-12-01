@@ -1,11 +1,14 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Modal } from '@/components/ui/modal';
 import Input from '@/components/form/input/InputField';
 import Label from '@/components/form/Label';
 import Button from '@/components/ui/button/Button';
 import { toast } from '@/context/ToastContext';
+import { useTenant } from '@/context/TenantContext';
+import { useFormDraft } from '@/hooks/useFormDraft';
+import { generateIdempotencyKey } from '@/lib/draftStorage';
 import fleetService from '@/services/fleetService';
 import {
   VEHICLE_TYPES,
@@ -15,7 +18,7 @@ import type {
   CarrierVehicle,
   CarrierVehicleFormData,
 } from '@/types/wasteManagement';
-import { Truck, X, CheckCircle2 } from 'lucide-react';
+import { Truck, X, CheckCircle2, RotateCcw } from 'lucide-react';
 
 interface VehicleModalProps {
   isOpen: boolean;
@@ -51,9 +54,41 @@ export default function VehicleModal({
   carrierId,
   onSuccess,
 }: VehicleModalProps) {
+  const { tenant, activeCompanyId } = useTenant();
   const [formData, setFormData] = useState<CarrierVehicleFormData>(INITIAL_FORM);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
+  const idempotencyKeyRef = useRef<string>(generateIdempotencyKey('veh'));
+
+  const isCreateMode = isOpen && !vehicle;
+  const isDirty = Boolean(
+    isCreateMode &&
+      (formData.matricula.trim() ||
+        formData.remolque_habitual?.trim() ||
+        formData.marca_modelo?.trim() ||
+        formData.notas?.trim() ||
+        formData.tarjeta_transporte?.trim() ||
+        formData.autorizacion_especial?.trim() ||
+        formData.fecha_caducidad_itv ||
+        formData.fecha_caducidad_seguro)
+  );
+
+  const { hasRestoredDraft, restoredAt, discardDraft, clearDraft } = useFormDraft<CarrierVehicleFormData>({
+    userId: tenant?.userId,
+    companyId: companyId ?? activeCompanyId,
+    formKey: 'vehicle_create',
+    enabled: isCreateMode,
+    value: formData,
+    isDirty,
+    onRestore: (draft) => {
+      setFormData((prev) => ({
+        ...prev,
+        ...draft,
+        company_id: companyId ?? prev.company_id ?? null,
+        carrier_id: carrierId ?? prev.carrier_id ?? null,
+      }));
+    },
+  });
 
   useEffect(() => {
     if (!isOpen) return;
@@ -78,6 +113,7 @@ export default function VehicleModal({
         activo: vehicle.activo ?? true,
       });
     } else {
+      idempotencyKeyRef.current = generateIdempotencyKey('veh');
       setFormData({
         ...INITIAL_FORM,
         company_id: companyId ?? null,
@@ -85,6 +121,17 @@ export default function VehicleModal({
       });
     }
   }, [isOpen, vehicle, companyId, carrierId]);
+
+  const handleDiscardDraft = () => {
+    discardDraft();
+    idempotencyKeyRef.current = generateIdempotencyKey('veh');
+    setFormData({
+      ...INITIAL_FORM,
+      company_id: companyId ?? null,
+      carrier_id: carrierId ?? null,
+    });
+    setErrors({});
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -104,6 +151,12 @@ export default function VehicleModal({
         toast.success(`Vehículo ${formData.matricula} actualizado.`);
       } else {
         await fleetService.createVehicle(formData);
+        await fleetService.createVehicle({
+          ...formData,
+          idempotency_key: idempotencyKeyRef.current,
+        });
+        clearDraft();
+        idempotencyKeyRef.current = generateIdempotencyKey('veh');
         toast.success(`Vehículo ${formData.matricula} registrado.`);
       }
       onSuccess();
@@ -147,6 +200,23 @@ export default function VehicleModal({
         </div>
 
         {/* Bloque 1: Identificación */}
+        {hasRestoredDraft && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-sky-200 dark:border-sky-800 bg-sky-50/80 dark:bg-sky-950/30 px-3.5 py-2.5 text-xs text-sky-900 dark:text-sky-200">
+            <span>
+              <strong>Borrador recuperado</strong>
+              {restoredAt ? ` (${new Date(restoredAt).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })})` : ''}:
+              se han restaurado los datos no guardados de esta empresa.
+            </span>
+            <button
+              type="button"
+              onClick={handleDiscardDraft}
+              className="inline-flex items-center gap-1 rounded-lg border border-sky-300 dark:border-sky-700 bg-white dark:bg-slate-900 px-2.5 py-1 font-semibold text-sky-800 dark:text-sky-200 hover:bg-sky-100"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              Descartar borrador
+            </button>
+          </div>
+        )}
         <div className="space-y-3">
           <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
             1. Identificación y Características

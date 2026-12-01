@@ -5,11 +5,14 @@
 // Normativa: Ley 9/2025, Orden FOM/2861/2012 y Resolución de 5 de junio de 2026.
 // ==============================================================================
 
-import React, { useEffect, useState, useMemo } from 'react';
+import React, { useEffect, useState, useMemo, useRef } from 'react';
+import Link from 'next/link';
 import QRCode from 'qrcode';
 import { decaService } from '@/services/decaService';
 import identificationDocumentService from '@/services/identificationDocumentService';
 import { useTenant } from '@/context/TenantContext';
+import { useFormDraft } from '@/hooks/useFormDraft';
+import { generateIdempotencyKey } from '@/lib/draftStorage';
 import { evaluateCompanyPremiumFeature } from '@/lib/auth/premiumAccess';
 import PremiumStatusTag from '@/components/common/PremiumStatusTag';
 import { companyService } from '@/services/companyService';
@@ -62,11 +65,13 @@ import {
   Share2,
   Mail,
   MessageCircle,
-  Bell
+  Bell,
+  RotateCcw,
+  LifeBuoy,
 } from 'lucide-react';
 
 export default function DecaManagementPage() {
-  const { activeCompany, activeCompanyId, perfilOperativo } = useTenant();
+  const { tenant, activeCompany, activeCompanyId, perfilOperativo } = useTenant();
   const isTransportista = perfilOperativo === 'transportista';
   const premiumEval = evaluateCompanyPremiumFeature(activeCompany, 'transporte_pwa_evidencias');
   const [documents, setDocuments] = useState<DecaDocument[]>([]);
@@ -118,6 +123,38 @@ export default function DecaManagementPage() {
     estado: 'vigente',
   };
   const [formData, setFormData] = useState<Partial<DecaFormData>>(initialFormData);
+  const createIdempotencyKeyRef = useRef<string>(generateIdempotencyKey('deca'));
+
+  const isCreateDraftDirty = Boolean(
+    createModalOpen &&
+      (formData.cargador_razon_social?.trim() ||
+        formData.cargador_nif?.trim() ||
+        formData.origen_direccion?.trim() ||
+        formData.destino_direccion?.trim() ||
+        formData.naturaleza_mercancia?.trim() ||
+        (formData.peso_kg && Number(formData.peso_kg) > 0) ||
+        formData.observaciones_reservas?.trim())
+  );
+
+  const {
+    hasRestoredDraft: hasDecaDraft,
+    restoredAt: decaDraftRestoredAt,
+    discardDraft: discardDecaDraft,
+    clearDraft: clearDecaDraft,
+  } = useFormDraft<Partial<DecaFormData>>({
+    userId: tenant?.userId,
+    companyId: activeCompanyId,
+    formKey: 'deca_create',
+    enabled: createModalOpen,
+    value: formData,
+    isDirty: isCreateDraftDirty,
+    onRestore: (draft) => {
+      setFormData((prev) => ({
+        ...prev,
+        ...draft,
+      }));
+    },
+  });
 
   const clearCreateError = (field: string) => {
     if (createErrors[field]) {
@@ -252,6 +289,7 @@ export default function DecaManagementPage() {
       estado: 'vigente',
     };
 
+    createIdempotencyKeyRef.current = generateIdempotencyKey('deca');
     setFormData(prefilledData);
     setCreateErrors({});
     setCreateSubmitError(null);
@@ -368,7 +406,12 @@ export default function DecaManagementPage() {
     try {
       setIsSubmitting(true);
       setCreateSubmitError(null);
-      const newDoc = await decaService.create(formData as DecaFormData);
+      const newDoc = await decaService.create({
+        ...(formData as DecaFormData),
+        idempotency_key: createIdempotencyKeyRef.current,
+      });
+      clearDecaDraft();
+      createIdempotencyKeyRef.current = generateIdempotencyKey('deca');
       setCreateModalOpen(false);
       toast.success(`Documento DeCA ${newDoc.numero_deca} emitido con éxito.`);
       if (newDoc.conductor_dni) {
@@ -675,8 +718,22 @@ export default function DecaManagementPage() {
                 action="download"
                 iconOnly
                 title="Descargar PDF DeCA Oficial"
-                onClick={() => window.open(`/api/deca/${doc.token}`, '_blank', 'noopener,noreferrer')}
+                onClick={() => window.open(`/api/deca/${doc.token}?download=1`, '_blank', 'noopener,noreferrer')}
               />
+              <Link
+                href={`/residuos/nueva-recogida?repeatDecaId=${doc.id}`}
+                title="Repetir servicio habitual (crea un nuevo porte)"
+                className="p-2 rounded-lg text-slate-600 hover:bg-slate-100 border border-slate-200 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800 transition"
+              >
+                <RefreshCw className="w-4 h-4" />
+              </Link>
+              <Link
+                href={`/support?serviceType=deca&serviceId=${doc.id}&serviceRef=${encodeURIComponent(doc.numero_deca)}`}
+                title="Reportar incidencia sobre este servicio"
+                className="p-2 rounded-lg text-amber-600 hover:bg-amber-50 border border-amber-200 dark:border-amber-800/60 dark:text-amber-400 dark:hover:bg-amber-950/40 transition"
+              >
+                <LifeBuoy className="w-4 h-4" />
+              </Link>
               {canModifyOrFinalize && (
                 <DataTableActionButton
                   action="version"
@@ -1125,6 +1182,29 @@ export default function DecaManagementPage() {
             </div>
 
             <form onSubmit={handleCreateSubmit} noValidate className="space-y-4">
+              {hasDecaDraft && (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-sky-200 dark:border-sky-800 bg-sky-50/80 dark:bg-sky-950/30 px-3.5 py-2.5 text-xs text-sky-900 dark:text-sky-200">
+                  <span>
+                    <strong>Borrador recuperado</strong>
+                    {decaDraftRestoredAt
+                      ? ` (${new Date(decaDraftRestoredAt).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })})`
+                      : ''}
+                    : se han conservado los campos introducidos antes de la recarga.
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      discardDecaDraft();
+                      createIdempotencyKeyRef.current = generateIdempotencyKey('deca');
+                      openCreateModal();
+                    }}
+                    className="inline-flex items-center gap-1 rounded-lg border border-sky-300 dark:border-sky-700 bg-white dark:bg-slate-900 px-2.5 py-1 font-semibold text-sky-800 dark:text-sky-200 hover:bg-sky-100"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    Descartar borrador
+                  </button>
+                </div>
+              )}
               {createSubmitError && (
                 <div role="alert" className="p-3 bg-error-50 dark:bg-error-950/40 border border-error-200 dark:border-error-800 rounded-xl text-xs text-error-700 dark:text-error-300 font-medium">
                   <strong>No se pudo emitir el DeCA:</strong> {createSubmitError}

@@ -1,0 +1,1676 @@
+'use client';
+
+// ==============================================================================
+// RESIGEST 360 - FACTURACIÓN Y COBROS PARA TRANSPORTISTAS (FASE 2A)
+// Circuito: Servicio realizado > Revisión del importe > Borrador > Emisión > Cobro
+// Mantiene separados: estado de transporte, documental (DI/DeCA), factura y cobro.
+// ==============================================================================
+
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import Link from 'next/link';
+import {
+  Receipt,
+  Plus,
+  CheckCircle2,
+  Clock,
+  AlertTriangle,
+  Download,
+  FileCheck2,
+  Euro,
+  RotateCcw,
+  Tag,
+  Trash2,
+  Search,
+  ShieldCheck,
+  X,
+} from 'lucide-react';
+import { useTenant } from '@/context/TenantContext';
+import { toast } from '@/context/ToastContext';
+import PageHeader from '@/components/common/PageHeader';
+import Badge from '@/components/ui/badge/Badge';
+import Button from '@/components/ui/button/Button';
+import { Modal } from '@/components/ui/modal';
+import Input from '@/components/form/input/InputField';
+import Label from '@/components/form/Label';
+import { decaService, filterVigenteServices } from '@/services/decaService';
+import { companyService } from '@/services/companyService';
+import carrierBillingService from '@/services/carrierBillingService';
+import { generateIdempotencyKey } from '@/lib/draftStorage';
+import {
+  ALLOWED_VAT_RATES,
+  buildInvoicesCsvExport,
+  calculateBillingTotals,
+  canAccessCarrierBilling,
+  DEFAULT_TRANSPORT_PAYMENT_TERMS_DAYS,
+  MAX_TRANSPORT_PAYMENT_TERMS_DAYS,
+} from '@/lib/validations/carrierBilling';
+import type { DecaDocument } from '@/types/deca';
+import type { Company } from '@/types/wasteManagement';
+import type {
+  BillingConceptCategory,
+  BillingConceptItem,
+  CarrierCollectionStatus,
+  CarrierInvoice,
+  CarrierInvoiceStatus,
+  CarrierServiceBilling,
+  CarrierTariff,
+  PaymentEntryType,
+  PaymentMethodType,
+  TariffUnit,
+} from '@/types/carrierBilling';
+
+type ActiveTab = 'servicios' | 'facturas' | 'cobros' | 'tarifas';
+
+const CONCEPT_CATEGORY_LABELS: Record<BillingConceptCategory, string> = {
+  servicio_base: 'Porte / Servicio base',
+  espera: 'Tiempo de espera',
+  peaje: 'Peaje / Autopista',
+  suplemento_adr: 'Suplemento ADR / Peligroso',
+  descuento: 'Descuento comercial',
+  otro: 'Otro concepto justificado',
+};
+
+const COLLECTION_STATUS_META: Record<
+  CarrierCollectionStatus,
+  { label: string; color: 'light' | 'info' | 'warning' | 'success' | 'error' }
+> = {
+  sin_facturar: { label: 'Sin facturar', color: 'light' },
+  pendiente: { label: 'Pendiente de cobro', color: 'info' },
+  parcial: { label: 'Cobro parcial', color: 'warning' },
+  cobrada: { label: 'Cobrada', color: 'success' },
+  vencida: { label: 'Vencida', color: 'error' },
+  devuelta: { label: 'Devuelta', color: 'error' },
+};
+
+const INVOICE_STATUS_META: Record<
+  CarrierInvoiceStatus,
+  { label: string; color: 'light' | 'info' | 'warning' | 'success' | 'error' }
+> = {
+  borrador: { label: 'Borrador (revisión humana)', color: 'warning' },
+  emitida: { label: 'Emitida', color: 'success' },
+  rectificada: { label: 'Rectificada', color: 'info' },
+  anulada: { label: 'Anulada', color: 'light' },
+};
+
+function formatEuro(val: number): string {
+  return `${(Number(val) || 0).toLocaleString('es-ES', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })} €`;
+}
+
+export default function CarrierBillingPage() {
+  const {
+    tenant,
+    activeCompany,
+    activeCompanyId,
+    perfilOperativo,
+    isPlatformAdmin,
+  } = useTenant();
+
+  const permissions = useMemo(
+    () =>
+      canAccessCarrierBilling({
+        perfilOperativo,
+        modules: tenant?.activeModules || [],
+        membershipRole: tenant?.membershipRole,
+        isAdmin: isPlatformAdmin,
+      }),
+    [perfilOperativo, tenant?.activeModules, tenant?.membershipRole, isPlatformAdmin]
+  );
+
+  const [activeTab, setActiveTab] = useState<ActiveTab>('servicios');
+  const [loading, setLoading] = useState(true);
+  const [schemaWarning, setSchemaWarning] = useState<string | null>(null);
+
+  const [decas, setDecas] = useState<DecaDocument[]>([]);
+  const [clients, setClients] = useState<Company[]>([]);
+  const [tariffs, setTariffs] = useState<CarrierTariff[]>([]);
+  const [serviceBillings, setServiceBillings] = useState<CarrierServiceBilling[]>([]);
+  const [invoices, setInvoices] = useState<CarrierInvoice[]>([]);
+
+  // Filtros compartidos
+  const [searchQuery, setSearchQuery] = useState('');
+  const [periodFilter, setPeriodFilter] = useState('');
+
+  // Selección para factura individual o agrupada mensual
+  const [selectedBillingIds, setSelectedBillingIds] = useState<number[]>([]);
+  const [busyAction, setBusyAction] = useState(false);
+
+  // Modal: Valorar servicio (importes, esperas, peajes, IVA)
+  const [valuingDeca, setValuingDeca] = useState<DecaDocument | null>(null);
+  const [selectedTariffId, setSelectedTariffId] = useState<string>('');
+  const [payerName, setPayerName] = useState('');
+  const [payerNif, setPayerNif] = useState('');
+  const [payerAddress, setPayerAddress] = useState('');
+  const [paymentTermsDays, setPaymentTermsDays] = useState<number>(DEFAULT_TRANSPORT_PAYMENT_TERMS_DAYS);
+  const [concepts, setConcepts] = useState<BillingConceptItem[]>([]);
+  const [valuationNotes, setValuationNotes] = useState('');
+
+  // Modal: Nueva tarifa
+  const [tariffModalOpen, setTariffModalOpen] = useState(false);
+  const [tariffForm, setTariffForm] = useState({
+    payer_company_id: '',
+    payer_name: '',
+    payer_nif: '',
+    payer_address: '',
+    name: '',
+    unit: 'viaje' as TariffUnit,
+    unit_price: 0,
+    vat_rate: 21,
+    payment_terms_days: DEFAULT_TRANSPORT_PAYMENT_TERMS_DAYS,
+    valid_from: new Date().toISOString().split('T')[0],
+    valid_to: '',
+    notes: '',
+  });
+
+  // Modal: Registrar cobro / devolución
+  const [paymentModalInvoice, setPaymentModalInvoice] = useState<CarrierInvoice | null>(null);
+  const [paymentForm, setPaymentForm] = useState({
+    entry_type: 'cobro' as PaymentEntryType,
+    payment_date: new Date().toISOString().split('T')[0],
+    amount: 0,
+    method: 'transferencia' as PaymentMethodType,
+    reference: '',
+    evidence_note: '',
+  });
+
+  // Modal: Rectificar factura
+  const [rectifyModalInvoice, setRectifyModalInvoice] = useState<CarrierInvoice | null>(null);
+  const [rectifyReason, setRectifyReason] = useState('');
+
+  const loadAll = useCallback(async () => {
+    if (!activeCompanyId) return;
+    try {
+      setLoading(true);
+      setSchemaWarning(null);
+      const [decaList, companyList] = await Promise.all([
+        decaService.getAll().catch(() => [] as DecaDocument[]),
+        companyService.getAll().catch(() => [] as Company[]),
+      ]);
+      setDecas(decaList);
+      setClients(
+        companyList.filter(
+          (c) => !activeCompany?.cif || c.cif?.toUpperCase() !== activeCompany.cif.toUpperCase()
+        )
+      );
+
+      const [tariffRes, billingRes, invoiceRes] = await Promise.allSettled([
+        carrierBillingService.getTariffs(activeCompanyId),
+        carrierBillingService.getServiceBillings(activeCompanyId),
+        carrierBillingService.getInvoices(activeCompanyId),
+      ]);
+
+      if (tariffRes.status === 'fulfilled') setTariffs(tariffRes.value);
+      if (billingRes.status === 'fulfilled') setServiceBillings(billingRes.value);
+      if (invoiceRes.status === 'fulfilled') setInvoices(invoiceRes.value);
+
+      const rejected = [tariffRes, billingRes, invoiceRes].find((r) => r.status === 'rejected') as
+        | PromiseRejectedResult
+        | undefined;
+      if (rejected) {
+        const msg = String(rejected.reason?.message || '');
+        if (msg.includes('does not exist') || msg.includes('relation') || msg.includes('schema cache')) {
+          setSchemaWarning(
+            'Aplica la migración SQL src/SQL/migration-carrier-billing-phase2a.sql en Supabase para activar las tablas de facturación y cobros.'
+          );
+        }
+      }
+    } finally {
+      setLoading(false);
+    }
+  }, [activeCompanyId, activeCompany?.cif]);
+
+  useEffect(() => {
+    if (permissions.canView && activeCompanyId) {
+      loadAll();
+    } else {
+      setLoading(false);
+    }
+  }, [permissions.canView, activeCompanyId, loadAll]);
+
+  const { allLatest: latestDecas } = useMemo(() => filterVigenteServices(decas), [decas]);
+
+  const billingByDecaId = useMemo(() => {
+    const map = new Map<number, CarrierServiceBilling>();
+    for (const b of serviceBillings) {
+      if (b.service_type === 'deca') {
+        map.set(b.service_id, b);
+      }
+    }
+    return map;
+  }, [serviceBillings]);
+
+  const matchesFilters = useCallback(
+    (payer: string, nif: string, dateStr: string, ref = '') => {
+      const q = searchQuery.trim().toLowerCase();
+      if (q) {
+        const hay = `${payer} ${nif} ${ref}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      if (periodFilter && dateStr && !dateStr.startsWith(periodFilter)) {
+        return false;
+      }
+      return true;
+    },
+    [searchQuery, periodFilter]
+  );
+
+  const filteredDecas = useMemo(
+    () =>
+      latestDecas.filter((d) =>
+        matchesFilters(d.cargador_razon_social, d.cargador_nif, d.fecha_transporte, d.numero_deca)
+      ),
+    [latestDecas, matchesFilters]
+  );
+
+  const filteredInvoices = useMemo(
+    () =>
+      invoices.filter((inv) =>
+        matchesFilters(inv.payer_name, inv.payer_nif, inv.issue_date, inv.invoice_number)
+      ),
+    [invoices, matchesFilters]
+  );
+
+  // KPIs
+  const readyToInvoiceCount = serviceBillings.filter(
+    (b) => b.billing_status === 'lista_para_facturar' && !b.active_invoice_id
+  ).length;
+  const draftInvoicesCount = invoices.filter((i) => i.invoice_status === 'borrador').length;
+  const pendingCollectionTotal = invoices
+    .filter((i) => i.invoice_status === 'emitida')
+    .reduce((acc, i) => acc + (Number(i.pending_amount) || 0), 0);
+  const overdueInvoicesCount = invoices.filter((i) => i.collection_status === 'vencida').length;
+
+  // Abrir modal de valoración para un DeCA
+  const openValuationModal = (deca: DecaDocument) => {
+    const existing = billingByDecaId.get(deca.id);
+    setValuingDeca(deca);
+    setSelectedTariffId(existing?.tariff_id ? String(existing.tariff_id) : '');
+    setPayerName(existing?.payer_name || deca.cargador_razon_social || '');
+    setPayerNif(existing?.payer_nif || deca.cargador_nif || '');
+    setPayerAddress(existing?.payer_address || deca.cargador_domicilio || '');
+    setPaymentTermsDays(existing?.payment_terms_days ?? DEFAULT_TRANSPORT_PAYMENT_TERMS_DAYS);
+    setValuationNotes(existing?.notes || '');
+    if (existing && existing.concepts.length > 0) {
+      setConcepts(existing.concepts);
+    } else {
+      const matchingTariff = tariffs.find(
+        (t) => t.active && t.payer_nif.toUpperCase() === (deca.cargador_nif || '').toUpperCase()
+      );
+      const qty =
+        matchingTariff?.unit === 'tonelada' && deca.peso_kg
+          ? Math.max(0.01, Number((deca.peso_kg / 1000).toFixed(3)))
+          : 1;
+      setSelectedTariffId(matchingTariff ? String(matchingTariff.id) : '');
+      setConcepts([
+        {
+          category: 'servicio_base',
+          description: `Transporte ${deca.origen_municipio} → ${deca.destino_municipio} (${deca.naturaleza_mercancia})`,
+          unit: matchingTariff?.unit || 'viaje',
+          quantity: qty,
+          unit_price: matchingTariff ? Number(matchingTariff.unit_price) : 0,
+          discount_pct: 0,
+          vat_rate: matchingTariff ? Number(matchingTariff.vat_rate) : 21,
+        },
+      ]);
+      if (matchingTariff) {
+        setPaymentTermsDays(matchingTariff.payment_terms_days);
+      }
+    }
+  };
+
+  const applyTariffToValuation = (tariffIdStr: string) => {
+    setSelectedTariffId(tariffIdStr);
+    const t = tariffs.find((item) => String(item.id) === tariffIdStr);
+    if (!t || !valuingDeca) return;
+    const qty =
+      t.unit === 'tonelada' && valuingDeca.peso_kg
+        ? Math.max(0.01, Number((valuingDeca.peso_kg / 1000).toFixed(3)))
+        : 1;
+    setPaymentTermsDays(t.payment_terms_days);
+    setConcepts((prev) => {
+      const rest = prev.slice(1);
+      return [
+        {
+          category: 'servicio_base',
+          description: `${t.name} (${valuingDeca.origen_municipio} → ${valuingDeca.destino_municipio})`,
+          unit: t.unit,
+          quantity: qty,
+          unit_price: Number(t.unit_price),
+          discount_pct: 0,
+          vat_rate: Number(t.vat_rate),
+        },
+        ...rest,
+      ];
+    });
+  };
+
+  const handleSaveValuation = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!valuingDeca || !activeCompanyId || busyAction) return;
+    try {
+      setBusyAction(true);
+      await carrierBillingService.saveServiceBilling({
+        company_id: activeCompanyId,
+        service_type: 'deca',
+        service_id: valuingDeca.id,
+        service_reference: valuingDeca.numero_deca,
+        service_date: valuingDeca.fecha_transporte,
+        transport_status: valuingDeca.estado === 'finalizado' ? 'finalizado' : 'en_curso',
+        document_status: valuingDeca.estado === 'finalizado' ? 'deca_finalizado' : 'deca_vigente',
+        payer_name: payerName,
+        payer_nif: payerNif,
+        payer_address: payerAddress,
+        tariff_id: selectedTariffId ? Number(selectedTariffId) : null,
+        concepts,
+        payment_terms_days: paymentTermsDays,
+        notes: valuationNotes,
+      });
+      toast.success(`Importe del servicio ${valuingDeca.numero_deca} guardado y listo para facturar.`);
+      setValuingDeca(null);
+      await loadAll();
+    } catch (err: any) {
+      toast.error(err?.message || 'No se pudo guardar la valoración del servicio.');
+    } finally {
+      setBusyAction(false);
+    }
+  };
+
+  const handleCreateInvoice = async (invoiceType: 'individual' | 'recapitulativa_mensual') => {
+    if (!activeCompany || !activeCompanyId || selectedBillingIds.length === 0 || busyAction) return;
+    try {
+      setBusyAction(true);
+      const created = await carrierBillingService.createInvoiceDraft({
+        company_id: activeCompanyId,
+        service_billing_ids: selectedBillingIds,
+        invoice_type: invoiceType,
+        issuer_name: activeCompany.razon_social || activeCompany.nombre_comercial || 'Transportista',
+        issuer_nif: activeCompany.cif || '',
+        issuer_address: activeCompany.domicilio_social || activeCompany.domicilio_instalacion || '',
+        idempotency_key: generateIdempotencyKey('inv'),
+        is_test_mode: true,
+      });
+      toast.success(`Borrador ${created.invoice_number} creado. Revísalo antes de emitir.`);
+      setSelectedBillingIds([]);
+      setActiveTab('facturas');
+      await loadAll();
+    } catch (err: any) {
+      toast.error(err?.message || 'No se pudo generar el borrador de factura.');
+    } finally {
+      setBusyAction(false);
+    }
+  };
+
+  const handleIssueInvoice = async (invoice: CarrierInvoice) => {
+    if (!activeCompanyId || busyAction) return;
+    if (
+      !window.confirm(
+        `¿Confirmas la revisión humana y emisión interna de la factura ${invoice.invoice_number} por ${formatEuro(invoice.total_amount)}? (Entorno de pruebas: sin envío fiscal AEAT ni cargo real)`
+      )
+    ) {
+      return;
+    }
+    try {
+      setBusyAction(true);
+      await carrierBillingService.issueInvoice(invoice.id, activeCompanyId);
+      toast.success(`Factura ${invoice.invoice_number} emitida y pasada a seguimiento de cobros.`);
+      await loadAll();
+    } catch (err: any) {
+      toast.error(err?.message || 'No se pudo emitir la factura.');
+    } finally {
+      setBusyAction(false);
+    }
+  };
+
+  const handleRectifySubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!rectifyModalInvoice || !activeCompanyId || busyAction) return;
+    try {
+      setBusyAction(true);
+      const rect = await carrierBillingService.rectifyInvoice(
+        {
+          original_invoice_id: rectifyModalInvoice.id,
+          reason: rectifyReason,
+          idempotency_key: generateIdempotencyKey('rect'),
+        },
+        activeCompanyId
+      );
+      toast.success(
+        `Rectificativa ${rect.invoice_number} emitida conservando relación con ${rectifyModalInvoice.invoice_number}.`
+      );
+      setRectifyModalInvoice(null);
+      setRectifyReason('');
+      await loadAll();
+    } catch (err: any) {
+      toast.error(err?.message || 'No se pudo emitir la rectificativa.');
+    } finally {
+      setBusyAction(false);
+    }
+  };
+
+  const handleRecordPayment = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!paymentModalInvoice || !activeCompanyId || busyAction) return;
+    try {
+      setBusyAction(true);
+      const { invoice } = await carrierBillingService.recordPayment(
+        {
+          invoice_id: paymentModalInvoice.id,
+          entry_type: paymentForm.entry_type,
+          payment_date: paymentForm.payment_date,
+          amount: Number(paymentForm.amount),
+          method: paymentForm.method,
+          reference: paymentForm.reference,
+          evidence_note: paymentForm.evidence_note,
+          is_test_mode: true,
+        },
+        activeCompanyId
+      );
+      toast.success(
+        `Movimiento registrado. Saldo pendiente de ${invoice.invoice_number}: ${formatEuro(invoice.pending_amount)}.`
+      );
+      setPaymentModalInvoice(null);
+      await loadAll();
+    } catch (err: any) {
+      toast.error(err?.message || 'No se pudo registrar el movimiento de cobro.');
+    } finally {
+      setBusyAction(false);
+    }
+  };
+
+  const handleSaveTariff = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeCompanyId || busyAction) return;
+    try {
+      setBusyAction(true);
+      await carrierBillingService.createTariff({
+        company_id: activeCompanyId,
+        payer_company_id: tariffForm.payer_company_id ? Number(tariffForm.payer_company_id) : null,
+        payer_name: tariffForm.payer_name,
+        payer_nif: tariffForm.payer_nif,
+        payer_address: tariffForm.payer_address || null,
+        name: tariffForm.name,
+        unit: tariffForm.unit,
+        unit_price: Number(tariffForm.unit_price),
+        vat_rate: Number(tariffForm.vat_rate),
+        payment_terms_days: Number(tariffForm.payment_terms_days),
+        valid_from: tariffForm.valid_from,
+        valid_to: tariffForm.valid_to || null,
+        notes: tariffForm.notes || null,
+      });
+      toast.success(`Tarifa «${tariffForm.name}» guardada.`);
+      setTariffModalOpen(false);
+      setTariffForm({
+        payer_company_id: '',
+        payer_name: '',
+        payer_nif: '',
+        payer_address: '',
+        name: '',
+        unit: 'viaje',
+        unit_price: 0,
+        vat_rate: 21,
+        payment_terms_days: DEFAULT_TRANSPORT_PAYMENT_TERMS_DAYS,
+        valid_from: new Date().toISOString().split('T')[0],
+        valid_to: '',
+        notes: '',
+      });
+      await loadAll();
+    } catch (err: any) {
+      toast.error(err?.message || 'No se pudo guardar la tarifa.');
+    } finally {
+      setBusyAction(false);
+    }
+  };
+
+  const handleExportCsv = () => {
+    const csv = buildInvoicesCsvExport(filteredInvoices);
+    const blob = new Blob([`\uFEFF${csv}`], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `facturas_transporte_${new Date().toISOString().split('T')[0]}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+    toast.success('Archivo CSV exportado para conservación mercantil (Art. 30 CCom).');
+  };
+
+  const valuationPreview = useMemo(() => calculateBillingTotals(concepts), [concepts]);
+
+  if (!permissions.canView) {
+    return (
+      <div className="max-w-xl mx-auto py-12 text-center space-y-3">
+        <ShieldCheck className="w-10 h-10 text-amber-600 mx-auto" />
+        <h1 className="text-lg font-bold text-slate-900 dark:text-white">
+          Acceso restringido a administración
+        </h1>
+        <p className="text-sm text-slate-600 dark:text-slate-300">
+          {permissions.denialReason || 'No dispones de permisos para consultar facturación y cobros.'}
+        </p>
+        <Link href="/app" className="inline-block text-sm font-semibold text-brand-600 hover:underline">
+          Volver al inicio →
+        </Link>
+      </div>
+    );
+  }
+
+  return (
+    <div data-tour="carrier-billing-header" className="space-y-6 pb-16">
+      <PageHeader
+        title="Facturación y Cobros de Transporte"
+        breadcrumbTitle="Facturación Transporte"
+        badge={
+          <div className="flex items-center gap-2 flex-wrap">
+            <Badge variant="light" color="info">
+              Fase 2A · Revisión Humana
+            </Badge>
+            <Badge variant="light" color="warning">
+              Sin envíos AEAT ni cargos reales en pruebas
+            </Badge>
+          </div>
+        }
+        actions={
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={handleExportCsv}
+              disabled={filteredInvoices.length === 0}
+              startIcon={<Download className="w-4 h-4" />}
+            >
+              Exportar CSV (6 años)
+            </Button>
+            {permissions.canWrite && (
+              <Button
+                variant="primary"
+                size="sm"
+                onClick={() => setTariffModalOpen(true)}
+                startIcon={<Plus className="w-4 h-4" />}
+              >
+                Nueva tarifa
+              </Button>
+            )}
+          </div>
+        }
+      />
+
+      {schemaWarning && (
+        <div className="rounded-xl border border-amber-300 bg-amber-50 dark:border-amber-800 dark:bg-amber-950/30 p-4 text-xs text-amber-900 dark:text-amber-200 flex items-start gap-2.5">
+          <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-600" />
+          <div>
+            <strong>Migración pendiente en BD:</strong> {schemaWarning}
+          </div>
+        </div>
+      )}
+
+      {/* Aviso normativo de separación de estados */}
+      <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-4 py-3 text-xs text-slate-600 dark:text-slate-300 flex flex-wrap items-center justify-between gap-2">
+        <span>
+          <strong>Separación estricta de estados:</strong> el cierre del transporte (DeCA) o un DI firmado no acreditan facturación ni cobro. El acceso de conductores está separado de tarifas y facturas.
+        </span>
+        <span className="font-mono text-[11px] text-slate-400">
+          Ley 15/2009 art. 41 · RD 1619/2012 · Art. 30 CCom
+        </span>
+      </div>
+
+      {/* KPIs principales */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
+          <span className="text-[11px] font-semibold uppercase text-slate-500">Listos para facturar</span>
+          <p className="text-2xl font-extrabold text-brand-600 dark:text-brand-400 mt-1">
+            {readyToInvoiceCount}
+          </p>
+          <span className="text-[11px] text-slate-500">Servicios valorados sin factura</span>
+        </div>
+        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
+          <span className="text-[11px] font-semibold uppercase text-slate-500">Borradores</span>
+          <p className="text-2xl font-extrabold text-amber-600 dark:text-amber-400 mt-1">
+            {draftInvoicesCount}
+          </p>
+          <span className="text-[11px] text-slate-500">Pendientes de revisión humana</span>
+        </div>
+        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
+          <span className="text-[11px] font-semibold uppercase text-slate-500">Pendiente de cobro</span>
+          <p className="text-2xl font-extrabold text-slate-900 dark:text-white mt-1">
+            {formatEuro(pendingCollectionTotal)}
+          </p>
+          <span className="text-[11px] text-slate-500">Sobre facturas emitidas</span>
+        </div>
+        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
+          <span className="text-[11px] font-semibold uppercase text-slate-500">Facturas vencidas</span>
+          <p className="text-2xl font-extrabold text-red-600 dark:text-red-400 mt-1">
+            {overdueInvoicesCount}
+          </p>
+          <span className="text-[11px] text-slate-500">Superado el vencimiento</span>
+        </div>
+      </div>
+
+      {/* Pestañas + búsqueda por cliente y periodo */}
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+        <div className="flex flex-wrap rounded-xl bg-slate-100 dark:bg-slate-800/80 p-1 gap-1">
+          {(
+            [
+              { id: 'servicios', label: '1. Servicios y Valoración', icon: FileCheck2 },
+              { id: 'facturas', label: '2. Facturas', icon: Receipt },
+              { id: 'cobros', label: '3. Cobros y Vencimientos', icon: Euro },
+              { id: 'tarifas', label: '4. Clientes y Tarifas', icon: Tag },
+            ] as const
+          ).map((t) => {
+            const Icon = t.icon;
+            return (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setActiveTab(t.id)}
+                className={`min-h-[44px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-bold transition cursor-pointer ${
+                  activeTab === t.id
+                    ? 'bg-white dark:bg-slate-900 text-brand-700 dark:text-brand-300 shadow-xs'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
+                }`}
+              >
+                <Icon className="w-4 h-4" />
+                <span>{t.label}</span>
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative flex-1 min-w-[180px]">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="search"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Buscar cliente, NIF o nº..."
+              className="w-full min-h-[44px] pl-9 pr-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs"
+            />
+          </div>
+          <input
+            type="month"
+            aria-label="Filtrar por mes"
+            value={periodFilter}
+            onChange={(e) => setPeriodFilter(e.target.value)}
+            className="min-h-[44px] px-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs"
+          />
+        </div>
+      </div>
+
+      {loading ? (
+        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-10 text-center text-sm text-slate-500">
+          Cargando circuito de facturación y cobros...
+        </div>
+      ) : activeTab === 'servicios' ? (
+        <div className="space-y-4">
+          {/* Barra de selección para facturación individual o agrupada mensual */}
+          {selectedBillingIds.length > 0 && permissions.canWrite && (
+            <div className="sticky top-16 z-10 rounded-2xl border border-brand-300 dark:border-brand-700 bg-brand-50 dark:bg-brand-950/50 p-4 flex flex-wrap items-center justify-between gap-3 shadow-sm">
+              <span className="text-xs font-bold text-brand-900 dark:text-brand-200">
+                {selectedBillingIds.length} servicio(s) seleccionado(s) para preparar borrador
+              </span>
+              <div className="flex flex-wrap gap-2">
+                {selectedBillingIds.length === 1 && (
+                  <Button
+                    size="sm"
+                    disabled={busyAction}
+                    onClick={() => handleCreateInvoice('individual')}
+                  >
+                    Crear borrador individual
+                  </Button>
+                )}
+                <Button
+                  size="sm"
+                  variant={selectedBillingIds.length > 1 ? 'primary' : 'outline'}
+                  disabled={busyAction}
+                  onClick={() => handleCreateInvoice('recapitulativa_mensual')}
+                >
+                  Crear factura agrupada mensual
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setSelectedBillingIds([])}
+                >
+                  Limpiar
+                </Button>
+              </div>
+            </div>
+          )}
+
+          {filteredDecas.length === 0 ? (
+            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-8 text-center text-sm text-slate-500">
+              No hay servicios DeCA que coincidan con el filtro.
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {filteredDecas.map((deca) => {
+                const billing = billingByDecaId.get(deca.id);
+                const canSelect = Boolean(
+                  billing &&
+                    billing.billing_status === 'lista_para_facturar' &&
+                    !billing.active_invoice_id
+                );
+                const isSelected = Boolean(billing && selectedBillingIds.includes(billing.id));
+                const linkedInvoice = billing?.active_invoice_id
+                  ? invoices.find((i) => i.id === billing.active_invoice_id)
+                  : undefined;
+
+                return (
+                  <div
+                    key={deca.id}
+                    className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3"
+                  >
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div className="flex items-start gap-3">
+                        {canSelect && billing && (
+                          <input
+                            type="checkbox"
+                            checked={isSelected}
+                            aria-label={`Seleccionar ${deca.numero_deca}`}
+                            onChange={(e) => {
+                              if (e.target.checked) {
+                                setSelectedBillingIds((prev) => [...prev, billing.id]);
+                              } else {
+                                setSelectedBillingIds((prev) => prev.filter((id) => id !== billing.id));
+                              }
+                            }}
+                            className="mt-1 w-5 h-5 rounded border-slate-300"
+                          />
+                        )}
+                        <div className="space-y-1">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="font-mono text-sm font-bold text-slate-900 dark:text-white">
+                              {deca.numero_deca}
+                            </span>
+                            <span className="text-xs text-slate-500">{deca.fecha_transporte}</span>
+                            <Badge variant="light" color={deca.estado === 'finalizado' ? 'success' : 'info'}>
+                              Transporte: {deca.estado === 'finalizado' ? 'Finalizado' : 'En curso'}
+                            </Badge>
+                            <Badge variant="light" color={deca.numero_di ? 'success' : 'light'}>
+                              Doc: {deca.numero_di ? `DI ${deca.numero_di}` : 'Solo DeCA'}
+                            </Badge>
+                            <Badge
+                              variant="light"
+                              color={
+                                billing?.billing_status === 'facturada'
+                                  ? 'success'
+                                  : billing?.billing_status === 'en_borrador'
+                                    ? 'warning'
+                                    : billing
+                                      ? 'info'
+                                      : 'light'
+                              }
+                            >
+                              Factura:{' '}
+                              {linkedInvoice
+                                ? `${linkedInvoice.invoice_number} (${linkedInvoice.invoice_status})`
+                                : billing
+                                  ? 'Lista para facturar'
+                                  : 'Pendiente de valorar'}
+                            </Badge>
+                            {linkedInvoice && (
+                              <Badge
+                                variant="light"
+                                color={COLLECTION_STATUS_META[linkedInvoice.collection_status].color}
+                              >
+                                Cobro: {COLLECTION_STATUS_META[linkedInvoice.collection_status].label}
+                              </Badge>
+                            )}
+                          </div>
+                          <p className="text-xs text-slate-700 dark:text-slate-200 font-medium">
+                            Cliente: {billing?.payer_name || deca.cargador_razon_social} ({billing?.payer_nif || deca.cargador_nif})
+                          </p>
+                          <p className="text-xs text-slate-500">
+                            {deca.origen_municipio} → {deca.destino_municipio} · {deca.naturaleza_mercancia}
+                            {deca.peso_kg ? ` (${deca.peso_kg} kg)` : ''}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="flex flex-col sm:items-end gap-2">
+                        {billing ? (
+                          <div className="text-right">
+                            <p className="text-base font-extrabold text-slate-900 dark:text-white">
+                              {formatEuro(billing.total_amount)}
+                            </p>
+                            <p className="text-[11px] text-slate-500">
+                              Base {formatEuro(billing.taxable_base)} + IVA {formatEuro(billing.vat_amount)}
+                            </p>
+                          </div>
+                        ) : (
+                          <span className="text-xs font-medium text-slate-400">Sin importe asignado</span>
+                        )}
+
+                        {permissions.canWrite && !billing?.active_invoice_id && (
+                          <button
+                            type="button"
+                            onClick={() => openValuationModal(deca)}
+                            className="min-h-[44px] px-3.5 py-2 rounded-xl border border-brand-300 dark:border-brand-700 bg-brand-50/70 dark:bg-brand-950/30 text-xs font-bold text-brand-700 dark:text-brand-300 hover:bg-brand-100 cursor-pointer"
+                          >
+                            {billing ? 'Editar importe / suplementos' : 'Valorar importe'}
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      ) : activeTab === 'facturas' ? (
+        <div className="space-y-3">
+          {filteredInvoices.length === 0 ? (
+            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-8 text-center text-sm text-slate-500">
+              No hay facturas registradas todavía. Valora uno o varios servicios en la pestaña 1 para crear tu primer borrador.
+            </div>
+          ) : (
+            filteredInvoices.map((inv) => {
+              const invMeta = INVOICE_STATUS_META[inv.invoice_status];
+              const colMeta = COLLECTION_STATUS_META[inv.collection_status];
+              return (
+                <div
+                  key={inv.id}
+                  className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3"
+                >
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div className="space-y-1">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="font-mono text-sm font-bold text-slate-900 dark:text-white">
+                          {inv.invoice_number}
+                        </span>
+                        <Badge variant="light" color={invMeta.color}>
+                          {invMeta.label}
+                        </Badge>
+                        <Badge variant="light" color={colMeta.color}>
+                          Cobro: {colMeta.label}
+                        </Badge>
+                        {inv.invoice_type === 'recapitulativa_mensual' && (
+                          <Badge variant="light" color="info">
+                            Agrupada {inv.period_month}
+                          </Badge>
+                        )}
+                        {inv.rectifies_invoice_number && (
+                          <Badge variant="light" color="warning">
+                            Rectifica a {inv.rectifies_invoice_number}
+                          </Badge>
+                        )}
+                      </div>
+                      <p className="text-xs font-semibold text-slate-700 dark:text-slate-200">
+                        {inv.payer_name} ({inv.payer_nif})
+                      </p>
+                      <p className="text-[11px] text-slate-500">
+                        Emisión: {inv.issue_date} · Vencimiento: {inv.due_date}
+                        {inv.human_reviewed_by ? ` · Revisada por ${inv.human_reviewed_by}` : ''}
+                      </p>
+                      {inv.rectification_reason && (
+                        <p className="text-xs text-amber-800 dark:text-amber-300">
+                          <strong>Motivo rectificación:</strong> {inv.rectification_reason}
+                        </p>
+                      )}
+                    </div>
+
+                    <div className="text-right space-y-1">
+                      <p className="text-lg font-extrabold text-slate-900 dark:text-white">
+                        {formatEuro(inv.total_amount)}
+                      </p>
+                      <p className="text-[11px] text-slate-500">
+                        Base {formatEuro(inv.taxable_base)} + IVA {formatEuro(inv.vat_amount)}
+                      </p>
+                      {inv.invoice_status === 'emitida' && (
+                        <p className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">
+                          Cobrado: {formatEuro(inv.paid_amount)} · Pendiente: {formatEuro(inv.pending_amount)}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Líneas enlazadas con sus servicios */}
+                  {inv.lines && inv.lines.length > 0 && (
+                    <div className="rounded-xl bg-slate-50 dark:bg-slate-800/50 p-3 space-y-1 text-xs">
+                      {inv.lines.map((line, i) => (
+                        <div key={line.id ?? i} className="flex justify-between gap-2">
+                          <span className="text-slate-700 dark:text-slate-200 truncate">
+                            {line.description} ({line.quantity} × {formatEuro(line.unit_price)} · IVA {line.vat_rate}%)
+                          </span>
+                          <span className="font-mono font-semibold shrink-0">
+                            {formatEuro(line.line_total)}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {/* Acciones */}
+                  <div className="flex flex-wrap items-center gap-2 pt-1">
+                    {permissions.canIssue && inv.invoice_status === 'borrador' && (
+                      <button
+                        type="button"
+                        disabled={busyAction}
+                        onClick={() => handleIssueInvoice(inv)}
+                        className="min-h-[44px] inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer"
+                      >
+                        <CheckCircle2 className="w-4 h-4" />
+                        Revisar y Emitir
+                      </button>
+                    )}
+                    {permissions.canManagePayments &&
+                      inv.invoice_status === 'emitida' &&
+                      inv.invoice_type !== 'rectificativa' && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setPaymentModalInvoice(inv);
+                              setPaymentForm({
+                                entry_type: 'cobro',
+                                payment_date: new Date().toISOString().split('T')[0],
+                                amount: Number(inv.pending_amount) || 0,
+                                method: 'transferencia',
+                                reference: '',
+                                evidence_note: '',
+                              });
+                            }}
+                            className="min-h-[44px] inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-bold cursor-pointer"
+                          >
+                            <Euro className="w-4 h-4" />
+                            Registrar cobro / devolución
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setRectifyModalInvoice(inv);
+                              setRectifyReason('');
+                            }}
+                            className="min-h-[44px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-amber-300 dark:border-amber-700 text-amber-800 dark:text-amber-300 text-xs font-semibold cursor-pointer"
+                          >
+                            <RotateCcw className="w-4 h-4" />
+                            Rectificar
+                          </button>
+                        </>
+                      )}
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </div>
+      ) : activeTab === 'cobros' ? (
+        <div className="space-y-3">
+          {filteredInvoices.filter((i) => i.invoice_status === 'emitida').length === 0 ? (
+            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-8 text-center text-sm text-slate-500">
+              No hay facturas emitidas en seguimiento de cobro.
+            </div>
+          ) : (
+            filteredInvoices
+              .filter((i) => i.invoice_status === 'emitida')
+              .map((inv) => {
+                const colMeta = COLLECTION_STATUS_META[inv.collection_status];
+                return (
+                  <div
+                    key={inv.id}
+                    className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="font-mono text-sm font-bold">{inv.invoice_number}</span>
+                          <Badge variant="light" color={colMeta.color}>
+                            {colMeta.label}
+                          </Badge>
+                          <span className="text-xs text-slate-500 flex items-center gap-1">
+                            <Clock className="w-3.5 h-3.5" />
+                            Vence {inv.due_date}
+                          </span>
+                        </div>
+                        <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5">
+                          {inv.payer_name} ({inv.payer_nif})
+                        </p>
+                      </div>
+                      <div className="text-right">
+                        <p className="text-sm font-bold text-slate-900 dark:text-white">
+                          Pendiente: {formatEuro(inv.pending_amount)}
+                        </p>
+                        <p className="text-[11px] text-slate-500">
+                          Cobrado {formatEuro(inv.paid_amount)} de {formatEuro(inv.total_amount)}
+                        </p>
+                      </div>
+                    </div>
+
+                    {inv.payments && inv.payments.length > 0 && (
+                      <div className="rounded-xl bg-slate-50 dark:bg-slate-800/60 p-3 space-y-1.5 text-xs">
+                        {inv.payments.map((p) => (
+                          <div key={p.id} className="flex flex-wrap items-center justify-between gap-2">
+                            <span>
+                              <strong className="uppercase">{p.entry_type}</strong> · {p.payment_date} · {p.method}
+                              {p.reference ? ` · Ref: ${p.reference}` : ''}
+                              {p.evidence_note ? ` (${p.evidence_note})` : ''}
+                            </span>
+                            <span
+                              className={`font-mono font-bold ${
+                                p.entry_type === 'devolucion' ? 'text-red-600' : 'text-emerald-600'
+                              }`}
+                            >
+                              {p.entry_type === 'devolucion' ? '-' : '+'}
+                              {formatEuro(p.amount)}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    {permissions.canManagePayments && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPaymentModalInvoice(inv);
+                          setPaymentForm({
+                            entry_type: 'cobro',
+                            payment_date: new Date().toISOString().split('T')[0],
+                            amount: Number(inv.pending_amount) || 0,
+                            method: 'transferencia',
+                            reference: '',
+                            evidence_note: '',
+                          });
+                        }}
+                        className="min-h-[44px] inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-bold cursor-pointer"
+                      >
+                        <Plus className="w-4 h-4" />
+                        Registrar movimiento de cobro
+                      </button>
+                    )}
+                  </div>
+                );
+              })
+          )}
+        </div>
+      ) : (
+        /* Pestaña 4: Clientes y Tarifas */
+        <div className="space-y-3">
+          {tariffs.length === 0 ? (
+            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-8 text-center space-y-3">
+              <p className="text-sm text-slate-500">
+                Todavía no tienes tarifas configuradas por cliente pagador.
+              </p>
+              {permissions.canWrite && (
+                <Button size="sm" onClick={() => setTariffModalOpen(true)}>
+                  Crear primera tarifa
+                </Button>
+              )}
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              {tariffs.map((t) => (
+                <div
+                  key={t.id}
+                  className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 flex items-start justify-between gap-3"
+                >
+                  <div className="space-y-1">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="text-sm font-bold text-slate-900 dark:text-white">{t.name}</span>
+                      <Badge variant="light" color="info">
+                        {formatEuro(t.unit_price)} / {t.unit}
+                      </Badge>
+                    </div>
+                    <p className="text-xs font-medium text-slate-700 dark:text-slate-200">
+                      {t.payer_name} ({t.payer_nif})
+                    </p>
+                    <p className="text-[11px] text-slate-500">
+                      IVA {t.vat_rate}% · Vencimiento {t.payment_terms_days} días · Vigente desde {t.valid_from}
+                      {t.valid_to ? ` hasta ${t.valid_to}` : ''}
+                    </p>
+                  </div>
+                  {permissions.canWrite && (
+                    <button
+                      type="button"
+                      aria-label={`Eliminar tarifa ${t.name}`}
+                      onClick={async () => {
+                        await carrierBillingService.deleteTariff(t.id, activeCompanyId);
+                        toast.success('Tarifa eliminada.');
+                        await loadAll();
+                      }}
+                      className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-xl border border-slate-200 dark:border-slate-700 text-red-600 hover:bg-red-50 cursor-pointer"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* MODAL: VALORAR IMPORTE DEL SERVICIO */}
+      <Modal
+        isOpen={Boolean(valuingDeca)}
+        onClose={() => setValuingDeca(null)}
+        className="max-w-3xl max-h-[90vh] overflow-y-auto p-6"
+      >
+        {valuingDeca && (
+          <form onSubmit={handleSaveValuation} className="space-y-4">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800">
+              <div>
+                <h3 className="text-lg font-bold text-slate-900 dark:text-white">
+                  Importe del servicio {valuingDeca.numero_deca}
+                </h3>
+                <p className="text-xs text-slate-500">
+                  Añade tarifa base, esperas, peajes, descuentos y tipo de IVA por concepto.
+                </p>
+              </div>
+              <button type="button" onClick={() => setValuingDeca(null)} aria-label="Cerrar">
+                <X className="w-5 h-5 text-slate-400" />
+              </button>
+            </div>
+
+            {tariffs.length > 0 && (
+              <div>
+                <Label htmlFor="val_tariff">Aplicar tarifa de cliente (opcional)</Label>
+                <select
+                  id="val_tariff"
+                  value={selectedTariffId}
+                  onChange={(e) => applyTariffToValuation(e.target.value)}
+                  className="mt-1 w-full min-h-[44px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-xs"
+                >
+                  <option value="">-- Introducción manual --</option>
+                  {tariffs.map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.name} · {t.payer_name} ({formatEuro(t.unit_price)}/{t.unit} · IVA {t.vat_rate}%)
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div>
+                <Label htmlFor="val_payer_name" required>Cliente pagador</Label>
+                <Input
+                  id="val_payer_name"
+                  type="text"
+                  value={payerName}
+                  onChange={(e) => setPayerName(e.target.value)}
+                />
+              </div>
+              <div>
+                <Label htmlFor="val_payer_nif" required>NIF / CIF pagador</Label>
+                <Input
+                  id="val_payer_nif"
+                  type="text"
+                  className="font-mono"
+                  value={payerNif}
+                  onChange={(e) => setPayerNif(e.target.value.toUpperCase())}
+                />
+              </div>
+              <div>
+                <Label htmlFor="val_terms">Vencimiento (días, máx. {MAX_TRANSPORT_PAYMENT_TERMS_DAYS})</Label>
+                <Input
+                  id="val_terms"
+                  type="number"
+                  min="0"
+                  max={String(MAX_TRANSPORT_PAYMENT_TERMS_DAYS)}
+                  value={paymentTermsDays}
+                  onChange={(e) => setPaymentTermsDays(Number(e.target.value))}
+                />
+              </div>
+            </div>
+
+            {/* Conceptos editables */}
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold uppercase text-slate-500">
+                  Conceptos facturables (base, esperas, peajes, suplementos)
+                </span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setConcepts((prev) => [
+                      ...prev,
+                      {
+                        category: 'espera',
+                        description: 'Tiempo de espera en carga/descarga',
+                        unit: 'hora',
+                        quantity: 1,
+                        unit_price: 0,
+                        discount_pct: 0,
+                        vat_rate: 21,
+                      },
+                    ])
+                  }
+                  className="text-xs font-bold text-brand-600 hover:underline cursor-pointer"
+                >
+                  + Añadir espera / peaje / concepto
+                </button>
+              </div>
+
+              {concepts.map((c, idx) => (
+                <div
+                  key={idx}
+                  className="rounded-xl border border-slate-200 dark:border-slate-700 p-3 space-y-2"
+                >
+                  <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
+                    <select
+                      value={c.category}
+                      onChange={(e) => {
+                        const val = e.target.value as BillingConceptCategory;
+                        setConcepts((prev) =>
+                          prev.map((item, i) => (i === idx ? { ...item, category: val } : item))
+                        );
+                      }}
+                      className="sm:col-span-4 min-h-[40px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 text-xs"
+                    >
+                      {Object.entries(CONCEPT_CATEGORY_LABELS).map(([k, lbl]) => (
+                        <option key={k} value={k}>
+                          {lbl}
+                        </option>
+                      ))}
+                    </select>
+                    <input
+                      type="text"
+                      placeholder="Descripción del concepto"
+                      value={c.description}
+                      onChange={(e) =>
+                        setConcepts((prev) =>
+                          prev.map((item, i) =>
+                            i === idx ? { ...item, description: e.target.value } : item
+                          )
+                        )
+                      }
+                      className="sm:col-span-8 min-h-[40px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 text-xs"
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 items-center">
+                    <input
+                      type="number"
+                      step="any"
+                      placeholder="Cant."
+                      aria-label="Cantidad"
+                      value={c.quantity}
+                      onChange={(e) =>
+                        setConcepts((prev) =>
+                          prev.map((item, i) =>
+                            i === idx ? { ...item, quantity: Number(e.target.value) } : item
+                          )
+                        )
+                      }
+                      className="min-h-[40px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 text-xs"
+                    />
+                    <input
+                      type="number"
+                      step="0.01"
+                      placeholder="Precio €"
+                      aria-label="Precio unitario"
+                      value={c.unit_price}
+                      onChange={(e) =>
+                        setConcepts((prev) =>
+                          prev.map((item, i) =>
+                            i === idx ? { ...item, unit_price: Number(e.target.value) } : item
+                          )
+                        )
+                      }
+                      className="min-h-[40px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 text-xs"
+                    />
+                    <input
+                      type="number"
+                      min="0"
+                      max="100"
+                      step="0.5"
+                      placeholder="Dto %"
+                      aria-label="Descuento porcentaje"
+                      value={c.discount_pct ?? 0}
+                      onChange={(e) =>
+                        setConcepts((prev) =>
+                          prev.map((item, i) =>
+                            i === idx ? { ...item, discount_pct: Number(e.target.value) } : item
+                          )
+                        )
+                      }
+                      className="min-h-[40px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 text-xs"
+                    />
+                    <select
+                      aria-label="IVA porcentaje"
+                      value={c.vat_rate}
+                      onChange={(e) =>
+                        setConcepts((prev) =>
+                          prev.map((item, i) =>
+                            i === idx ? { ...item, vat_rate: Number(e.target.value) } : item
+                          )
+                        )
+                      }
+                      className="min-h-[40px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 text-xs"
+                    >
+                      {ALLOWED_VAT_RATES.map((r) => (
+                        <option key={r} value={r}>
+                          IVA {r}%
+                        </option>
+                      ))}
+                    </select>
+                    {concepts.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={() => setConcepts((prev) => prev.filter((_, i) => i !== idx))}
+                        className="text-xs text-red-600 font-semibold hover:underline cursor-pointer"
+                      >
+                        Quitar
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <div className="rounded-xl bg-slate-50 dark:bg-slate-800/60 p-3.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span>
+                Base: <strong>{formatEuro(valuationPreview.taxable_base)}</strong> · IVA:{' '}
+                <strong>{formatEuro(valuationPreview.vat_amount)}</strong>
+              </span>
+              <span className="text-base font-extrabold text-slate-900 dark:text-white">
+                Total: {formatEuro(valuationPreview.total_amount)}
+              </span>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2">
+              <Button type="button" variant="outline" size="sm" onClick={() => setValuingDeca(null)}>
+                Cancelar
+              </Button>
+              <Button type="submit" size="sm" disabled={busyAction}>
+                {busyAction ? 'Guardando...' : 'Guardar importe del servicio'}
+              </Button>
+            </div>
+          </form>
+        )}
+      </Modal>
+
+      {/* MODAL: NUEVA TARIFA */}
+      <Modal
+        isOpen={tariffModalOpen}
+        onClose={() => setTariffModalOpen(false)}
+        className="max-w-xl max-h-[90vh] overflow-y-auto p-6"
+      >
+        <form onSubmit={handleSaveTariff} className="space-y-4">
+          <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800">
+            <h3 className="text-lg font-bold text-slate-900 dark:text-white">Nueva Tarifa de Cliente</h3>
+            <button type="button" onClick={() => setTariffModalOpen(false)} aria-label="Cerrar">
+              <X className="w-5 h-5 text-slate-400" />
+            </button>
+          </div>
+
+          {clients.length > 0 && (
+            <div>
+              <Label htmlFor="tar_client">Precargar cliente pagador</Label>
+              <select
+                id="tar_client"
+                value={tariffForm.payer_company_id}
+                onChange={(e) => {
+                  const c = clients.find((item) => String(item.id) === e.target.value);
+                  setTariffForm((prev) => ({
+                    ...prev,
+                    payer_company_id: e.target.value,
+                    payer_name: c?.razon_social || prev.payer_name,
+                    payer_nif: c?.cif || prev.payer_nif,
+                    payer_address: c?.domicilio_social || prev.payer_address,
+                  }));
+                }}
+                className="mt-1 w-full min-h-[44px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-xs"
+              >
+                <option value="">-- Seleccionar cliente o rellenar manualmente --</option>
+                {clients.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.razon_social} ({c.cif})
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <Label htmlFor="tar_name" required>Nombre de la tarifa</Label>
+              <Input
+                id="tar_name"
+                type="text"
+                placeholder="Ej. Porte local contenedor"
+                value={tariffForm.name}
+                onChange={(e) => setTariffForm({ ...tariffForm, name: e.target.value })}
+              />
+            </div>
+            <div>
+              <Label htmlFor="tar_unit" required>Modalidad</Label>
+              <select
+                id="tar_unit"
+                value={tariffForm.unit}
+                onChange={(e) => setTariffForm({ ...tariffForm, unit: e.target.value as TariffUnit })}
+                className="w-full min-h-[44px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-xs"
+              >
+                <option value="viaje">Por viaje / porte</option>
+                <option value="hora">Por hora</option>
+                <option value="km">Por kilómetro</option>
+                <option value="tonelada">Por tonelada</option>
+              </select>
+            </div>
+            <div>
+              <Label htmlFor="tar_payer" required>Razón social cliente pagador</Label>
+              <Input
+                id="tar_payer"
+                type="text"
+                value={tariffForm.payer_name}
+                onChange={(e) => setTariffForm({ ...tariffForm, payer_name: e.target.value })}
+              />
+            </div>
+            <div>
+              <Label htmlFor="tar_nif" required>NIF / CIF cliente pagador</Label>
+              <Input
+                id="tar_nif"
+                type="text"
+                className="font-mono"
+                value={tariffForm.payer_nif}
+                onChange={(e) => setTariffForm({ ...tariffForm, payer_nif: e.target.value.toUpperCase() })}
+              />
+            </div>
+            <div>
+              <Label htmlFor="tar_price" required>Precio unitario (€)</Label>
+              <Input
+                id="tar_price"
+                type="number"
+                step="0.01"
+                min="0"
+                value={tariffForm.unit_price}
+                onChange={(e) => setTariffForm({ ...tariffForm, unit_price: Number(e.target.value) })}
+              />
+            </div>
+            <div>
+              <Label htmlFor="tar_vat">IVA aplicable (%)</Label>
+              <select
+                id="tar_vat"
+                value={tariffForm.vat_rate}
+                onChange={(e) => setTariffForm({ ...tariffForm, vat_rate: Number(e.target.value) })}
+                className="w-full min-h-[44px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-xs"
+              >
+                {ALLOWED_VAT_RATES.map((r) => (
+                  <option key={r} value={r}>
+                    {r}%
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <Label htmlFor="tar_from" required>Vigente desde</Label>
+              <Input
+                id="tar_from"
+                type="date"
+                value={tariffForm.valid_from}
+                onChange={(e) => setTariffForm({ ...tariffForm, valid_from: e.target.value })}
+              />
+            </div>
+            <div>
+              <Label htmlFor="tar_to">Vigente hasta (opcional)</Label>
+              <Input
+                id="tar_to"
+                type="date"
+                value={tariffForm.valid_to}
+                onChange={(e) => setTariffForm({ ...tariffForm, valid_to: e.target.value })}
+              />
+            </div>
+          </div>
+
+          <div className="flex justify-end gap-2 pt-2">
+            <Button type="button" variant="outline" size="sm" onClick={() => setTariffModalOpen(false)}>
+              Cancelar
+            </Button>
+            <Button type="submit" size="sm" disabled={busyAction}>
+              {busyAction ? 'Guardando...' : 'Guardar tarifa'}
+            </Button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* MODAL: REGISTRAR COBRO / DEVOLUCIÓN */}
+      <Modal
+        isOpen={Boolean(paymentModalInvoice)}
+        onClose={() => setPaymentModalInvoice(null)}
+        className="max-w-lg p-6"
+      >
+        {paymentModalInvoice && (
+          <form onSubmit={handleRecordPayment} className="space-y-4">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800">
+              <h3 className="text-lg font-bold text-slate-900 dark:text-white">
+                Movimiento de cobro · {paymentModalInvoice.invoice_number}
+              </h3>
+              <button type="button" onClick={() => setPaymentModalInvoice(null)} aria-label="Cerrar">
+                <X className="w-5 h-5 text-slate-400" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <Label htmlFor="pay_type">Tipo de movimiento</Label>
+                <select
+                  id="pay_type"
+                  value={paymentForm.entry_type}
+                  onChange={(e) =>
+                    setPaymentForm({ ...paymentForm, entry_type: e.target.value as PaymentEntryType })
+                  }
+                  className="w-full min-h-[44px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-xs"
+                >
+                  <option value="cobro">Cobro recibido (total o parcial)</option>
+                  <option value="devolucion">Devolución / impago</option>
+                  <option value="ajuste">Ajuste trazable</option>
+                </select>
+              </div>
+              <div>
+                <Label htmlFor="pay_date">Fecha</Label>
+                <Input
+                  id="pay_date"
+                  type="date"
+                  value={paymentForm.payment_date}
+                  onChange={(e) => setPaymentForm({ ...paymentForm, payment_date: e.target.value })}
+                />
+              </div>
+              <div>
+                <Label htmlFor="pay_amount" required>Importe (€)</Label>
+                <Input
+                  id="pay_amount"
+                  type="number"
+                  step="0.01"
+                  min="0.01"
+                  value={paymentForm.amount}
+                  onChange={(e) => setPaymentForm({ ...paymentForm, amount: Number(e.target.value) })}
+                />
+              </div>
+              <div>
+                <Label htmlFor="pay_method">Método</Label>
+                <select
+                  id="pay_method"
+                  value={paymentForm.method}
+                  onChange={(e) =>
+                    setPaymentForm({ ...paymentForm, method: e.target.value as PaymentMethodType })
+                  }
+                  className="w-full min-h-[44px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-xs"
+                >
+                  <option value="transferencia">Transferencia bancaria</option>
+                  <option value="domiciliacion">Domiciliación SEPA</option>
+                  <option value="pagare">Pagaré</option>
+                  <option value="tarjeta_externa">Pasarela externa autorizada</option>
+                  <option value="otro">Otro</option>
+                </select>
+              </div>
+            </div>
+
+            <div>
+              <Label htmlFor="pay_ref">Referencia bancaria o justificante (no incluir claves ni nº tarjeta)</Label>
+              <Input
+                id="pay_ref"
+                type="text"
+                placeholder="Ej. TRF-2026-11-30-001"
+                value={paymentForm.reference}
+                onChange={(e) => setPaymentForm({ ...paymentForm, reference: e.target.value })}
+              />
+            </div>
+
+            <div>
+              <Label htmlFor="pay_note">Evidencia / observaciones</Label>
+              <Input
+                id="pay_note"
+                type="text"
+                placeholder="Ej. Extracto bancario verificado"
+                value={paymentForm.evidence_note}
+                onChange={(e) => setPaymentForm({ ...paymentForm, evidence_note: e.target.value })}
+              />
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2">
+              <Button type="button" variant="outline" size="sm" onClick={() => setPaymentModalInvoice(null)}>
+                Cancelar
+              </Button>
+              <Button type="submit" size="sm" disabled={busyAction}>
+                {busyAction ? 'Registrando...' : 'Guardar movimiento'}
+              </Button>
+            </div>
+          </form>
+        )}
+      </Modal>
+
+      {/* MODAL: RECTIFICAR FACTURA */}
+      <Modal
+        isOpen={Boolean(rectifyModalInvoice)}
+        onClose={() => setRectifyModalInvoice(null)}
+        className="max-w-lg p-6"
+      >
+        {rectifyModalInvoice && (
+          <form onSubmit={handleRectifySubmit} className="space-y-4">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800">
+              <h3 className="text-lg font-bold text-slate-900 dark:text-white">
+                Emitir rectificativa de {rectifyModalInvoice.invoice_number}
+              </h3>
+              <button type="button" onClick={() => setRectifyModalInvoice(null)} aria-label="Cerrar">
+                <X className="w-5 h-5 text-slate-400" />
+              </button>
+            </div>
+            <p className="text-xs text-slate-600 dark:text-slate-300">
+              La factura original <strong>{rectifyModalInvoice.invoice_number}</strong> se conservará íntegra y quedará vinculada a la nueva factura rectificativa serie R (RD 1619/2012 art. 15).
+            </p>
+            <div>
+              <Label htmlFor="rect_reason" required>Motivo de la rectificación</Label>
+              <Input
+                id="rect_reason"
+                type="text"
+                placeholder="Ej. Error en horas de espera facturadas"
+                value={rectifyReason}
+                onChange={(e) => setRectifyReason(e.target.value)}
+              />
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <Button type="button" variant="outline" size="sm" onClick={() => setRectifyModalInvoice(null)}>
+                Cancelar
+              </Button>
+              <Button type="submit" size="sm" disabled={busyAction}>
+                {busyAction ? 'Emitiendo...' : 'Emitir factura rectificativa'}
+              </Button>
+            </div>
+          </form>
+        )}
+      </Modal>
+    </div>
+  );
+}

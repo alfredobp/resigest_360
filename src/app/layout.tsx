@@ -26,9 +26,13 @@ export const metadata: Metadata = {
     template: "%s | ResiGest 360"
   },
   description: "Software integral para la trazabilidad, gestión y cumplimiento legal de residuos (DI, DCS, NT, SIRA/e-SIR).",
+  manifest: "/manifest.webmanifest",
   icons: {
     icon: [
       { url: "/favicon.ico", sizes: "any" }
+    ],
+    apple: [
+      { url: "/images/logo/apple-touch-icon.png" }
     ]
   }
 };

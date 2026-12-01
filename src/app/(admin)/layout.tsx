@@ -5,9 +5,8 @@ import { OnboardingProvider } from "@/context/OnboardingContext";
 import ProfileSelectionModal from "@/components/onboarding/ProfileSelectionModal";
 import { useTenant } from "@/context/TenantContext";
 import { toast } from "@/context/ToastContext";
-import { getModuleLabel } from "@/lib/profiles/moduleCatalog";
+import { getDenialNoticeMessage } from "@/lib/profiles/moduleCatalog";
 import { createClient } from "@/lib/supabase/client";
-import type { AppModule } from "@/types/wasteManagement";
 import AppHeader from "@/layout/AppHeader";
 import AppSidebar from "@/layout/AppSidebar";
 import Backdrop from "@/layout/Backdrop";
@@ -52,12 +51,11 @@ function AdminGuard() {
     };
   }, [tenant?.userId]);
 
-  // Mostrar aviso si el middleware redirigió por módulo denegado
+  // Mostrar aviso si el middleware redirigió por módulo o acción denegada
   useEffect(() => {
     const denied = searchParams.get("denied");
     if (!denied) return;
-    const label = denied === "restricted" ? "solicitado" : getModuleLabel(denied as AppModule);
-    toast.warning(`Acceso restringido: el módulo "${label}" no está habilitado para tu perfil.`);
+    toast.warning(getDenialNoticeMessage(denied));
     router.replace(pathname);
   }, [searchParams, pathname, router]);
 

@@ -22,6 +22,28 @@ export interface DecaPdfOptions {
   firstVersionCreatedAt?: string | null;
 }
 
+export interface CarrierAuthorizationDisplay {
+  habilitacionValue: string;
+  nimaValue: string;
+  hasVerifiableReference: boolean;
+}
+
+/**
+ * TR-06: Resuelve las referencias administrativas del transportista sin fabricar
+ * declaraciones genéricas como "Inscrito en registro" cuando faltan datos verificables.
+ */
+export function resolveCarrierAuthorizationDisplay(
+  deca: Partial<Pick<DecaDocument, 'transportista_autorizacion' | 'transportista_nima'>>
+): CarrierAuthorizationDisplay {
+  const cleanAuth = (deca.transportista_autorizacion || '').trim();
+  const cleanNima = (deca.transportista_nima || '').trim();
+  return {
+    habilitacionValue: cleanAuth || 'No consignada (dato pendiente de verificar)',
+    nimaValue: cleanNima || 'No consta',
+    hasVerifiableReference: Boolean(cleanAuth || cleanNima),
+  };
+}
+
 export async function generateDecaPDF(
   deca: DecaDocument,
   inspectionUrl: string,
@@ -91,6 +113,7 @@ export async function generateDecaPDF(
   );
 
   // --- 1. PARTES INTERVINIENTES ---
+  const carrierAuth = resolveCarrierAuthorizationDisplay(deca);
   yPos = drawSectionHeader(doc, '1. Partes Intervinientes en el Contrato de Transporte', yPos);
   yPos = drawTwoColumnCards(
     doc,
@@ -118,7 +141,8 @@ export async function generateDecaPDF(
       rows: [
         { label: 'Razón Social', value: deca.transportista_razon_social || '-', boldValue: true },
         { label: 'NIF / CIF', value: deca.transportista_nif || '-' },
-        { label: 'Autorización', value: deca.transportista_autorizacion || deca.transportista_nima || 'Inscrito en registro' },
+        { label: 'Habilitación / Aut.', value: carrierAuth.habilitacionValue },
+        { label: 'NIMA Transportista', value: carrierAuth.nimaValue },
         {
           label: 'Domicilio',
           value: [deca.transportista_domicilio, deca.transportista_municipio].filter(Boolean).join(', ') || '-',
@@ -126,7 +150,7 @@ export async function generateDecaPDF(
       ],
     },
     yPos,
-    22
+    24
   );
 
   // --- 2. PUNTOS DE CARGA Y ENTREGA ---

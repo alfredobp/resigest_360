@@ -264,4 +264,54 @@ describe('Auditoría Experiencia Cliente - Perfil Transportista y Portal Conduct
       expect(driverMobileUrl).toBe('/mobile/deca/dca_demo_qr_002');
     });
   });
+
+  describe('TR-03: Idempotencia en emisión de DeCA ante reintentos', () => {
+    it('devuelve el DeCA ya emitido sin crear duplicados cuando se reintenta con la misma idempotency_key', async () => {
+      mockSupabase.auth.getUser.mockResolvedValue({
+        data: { user: { id: 'usr-trans-1' } },
+      });
+
+      const existingDoc = {
+        id: 888,
+        numero_deca: 'DECA-2026-00088',
+        version: 1,
+        is_vigente: true,
+        estado: 'vigente',
+        idempotency_key: 'pickup_retry_001',
+      };
+
+      mockSupabase.from.mockReturnValue({
+        select: jest.fn().mockReturnValue({
+          eq: jest.fn().mockReturnValue({
+            eq: jest.fn().mockReturnValue({
+              maybeSingle: jest.fn().mockResolvedValue({ data: existingDoc, error: null }),
+            }),
+          }),
+        }),
+      });
+
+      const result = await decaService.create({
+        cargador_razon_social: 'Cliente Test',
+        cargador_nif: 'B11223344',
+        cargador_domicilio: 'Dir 1',
+        transportista_razon_social: 'Trans Test',
+        transportista_nif: 'B99887766',
+        origen_direccion: 'Dir 1',
+        origen_municipio: 'Cádiz',
+        origen_provincia: 'Cádiz',
+        destino_direccion: 'Dir 2',
+        destino_municipio: 'Jerez',
+        destino_provincia: 'Cádiz',
+        naturaleza_mercancia: 'Palets',
+        matricula_tractora: '1234BBB',
+        fecha_transporte: '2026-11-30',
+        estado: 'vigente',
+        numero_deca: '',
+        idempotency_key: 'pickup_retry_001',
+      });
+
+      expect(result.id).toBe(888);
+      expect(result.numero_deca).toBe('DECA-2026-00088');
+    });
+  });
 });

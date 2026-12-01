@@ -94,6 +94,7 @@ export interface FleetVehicle {
   pin_acceso?: string;
   pwa_habilitado?: boolean;
   activo?: boolean;
+  idempotency_key?: string;
 }
 
 export interface FleetDriver {
@@ -112,6 +113,7 @@ export interface FleetDriver {
   pin_acceso?: string;
   pwa_habilitado?: boolean;
   activo?: boolean;
+  idempotency_key?: string;
 }
 
 export interface CarrierVehicle {
@@ -158,6 +160,7 @@ export interface CarrierVehicleFormData {
   pin_acceso?: string;
   pwa_habilitado?: boolean;
   activo?: boolean;
+  idempotency_key?: string;
 }
 
 export interface CarrierDriver {
@@ -202,6 +205,7 @@ export interface CarrierDriverFormData {
   pin_acceso?: string;
   pwa_habilitado?: boolean;
   activo?: boolean;
+  idempotency_key?: string;
 }
 
 export interface Carrier {
@@ -295,7 +299,8 @@ export type AppModule =
   | 'operaciones_comerciales'
   | 'memorias_anuales'
   | 'sira_integraciones'
-  | 'transporte_pwa_evidencias';
+  | 'transporte_pwa_evidencias'
+  | 'facturacion_transporte';
 
 export type MembershipRole = 'owner' | 'consultor_admin' | 'consultor_operador' | 'lectura';
 

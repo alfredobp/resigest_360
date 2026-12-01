@@ -28,6 +28,7 @@ import {
   PieChart,
   Box,
   ArrowLeft,
+  PlusCircle,
 } from "lucide-react";
 import Logo from "@/components/common/Logo";
 import adminPlatformService from "@/services/adminPlatformService";
@@ -68,6 +69,11 @@ const navGroups: NavGroup[] = [
         path: "/app",
       },
       {
+        icon: <PlusCircle className={SIDEBAR_ICON_CLASS} strokeWidth={1.75} />,
+        name: "Nueva recogida",
+        path: "/residuos/nueva-recogida",
+      },
+      {
         icon: <Smartphone className={SIDEBAR_ICON_CLASS} strokeWidth={1.75} />,
         name: "Vista Conductor (Móvil)",
         path: "/transporte",
@@ -91,6 +97,11 @@ const navGroups: NavGroup[] = [
         icon: <CalendarDays className={SIDEBAR_ICON_CLASS} strokeWidth={1.75} />,
         name: "Calendario Operativo",
         path: "/residuos/calendario",
+      },
+      {
+        icon: <CircleDollarSign className={SIDEBAR_ICON_CLASS} strokeWidth={1.75} />,
+        name: "Facturación y Cobros",
+        path: "/residuos/facturacion-transporte",
       },
       {
         icon: <CircleDollarSign className={SIDEBAR_ICON_CLASS} strokeWidth={1.75} />,
@@ -357,10 +368,16 @@ const AppSidebar: React.FC = () => {
               nav.path && (() => {
                 const badge = navBadges[nav.path];
                 const isCollapsed = !isExpanded && !isHovered && !isMobileOpen;
+                const displayName =
+                  perfilOperativo === "transportista" && nav.path === "/residuos/empresas"
+                    ? "Mis Clientes y Destinos"
+                    : perfilOperativo === "transportista" && nav.path === "/residuos/transportistas"
+                      ? "Colaboradores Transporte"
+                      : nav.name;
                 return (
                   <Link
                     href={nav.path}
-                    title={badge ? `${nav.name} (${badge.title})` : nav.name}
+                    title={badge ? `${displayName} (${badge.title})` : displayName}
                     className={`menu-item group ${isActive(nav.path) ? "menu-item-active" : "menu-item-inactive"
                       }`}
                   >
@@ -379,7 +396,7 @@ const AppSidebar: React.FC = () => {
                       )}
                     </span>
                     {!isCollapsed && (
-                      <span className="menu-item-text truncate">{nav.name}</span>
+                      <span className="menu-item-text truncate">{displayName}</span>
                     )}
                     {!isCollapsed && badge && (
                       <span

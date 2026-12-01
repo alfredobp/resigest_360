@@ -548,12 +548,18 @@ const wasteSeries = [
                   href={
                     activeTab === 'comercial'
                       ? '/residuos/operaciones/nueva'
-                      : '/residuos/documentos-identificacion/nuevo'
+                      : profile === 'transportista'
+                        ? '/residuos/nueva-recogida'
+                        : '/residuos/documentos-identificacion/nuevo'
                   }
                   className="mt-3 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-brand-50 text-brand-700 hover:bg-brand-100 dark:bg-brand-950/60 dark:text-brand-300 dark:hover:bg-brand-900/60 transition-colors"
                 >
                   <Plus className="w-3.5 h-3.5" />
-                  {activeTab === 'comercial' ? 'Registrar operación' : 'Crear nuevo traslado (DI)'}
+                  {activeTab === 'comercial'
+                    ? 'Registrar operación'
+                    : profile === 'transportista'
+                      ? 'Preparar nueva recogida'
+                      : 'Crear nuevo traslado (DI)'}
                 </Link>
               </div>
             ) : (

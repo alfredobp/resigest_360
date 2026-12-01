@@ -8,6 +8,7 @@ import Button from '@/components/ui/button/Button';
 import { toast } from '@/context/ToastContext';
 import fleetService from '@/services/fleetService';
 import { useTenant } from '@/context/TenantContext';
+import { useFormDraft } from '@/hooks/useFormDraft';
 import { evaluateCompanyPremiumFeature } from '@/lib/auth/premiumAccess';
 import PremiumStatusTag from '@/components/common/PremiumStatusTag';
 import {
@@ -19,7 +20,7 @@ import type {
   CarrierDriverFormData,
   CarrierVehicle,
 } from '@/types/wasteManagement';
-import { User, X, CheckCircle2 } from 'lucide-react';
+import { User, X, CheckCircle2, RotateCcw } from 'lucide-react';
 
 interface DriverModalProps {
   isOpen: boolean;
@@ -58,11 +59,38 @@ export default function DriverModal({
   carrierId,
   onSuccess,
 }: DriverModalProps) {
-  const { activeCompany } = useTenant();
+  const { tenant, activeCompany, activeCompanyId } = useTenant();
   const premiumEval = evaluateCompanyPremiumFeature(activeCompany, 'transporte_pwa_evidencias');
   const [formData, setFormData] = useState<CarrierDriverFormData>(INITIAL_FORM);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
+
+  const isCreateMode = isOpen && !driver;
+  const isDirty = Boolean(
+    isCreateMode &&
+      (formData.nombre.trim() ||
+        formData.dni?.trim() ||
+        formData.telefono?.trim() ||
+        formData.email?.trim() ||
+        formData.notas?.trim())
+  );
+
+  const { hasRestoredDraft, restoredAt, discardDraft, clearDraft } = useFormDraft<CarrierDriverFormData>({
+    userId: tenant?.userId,
+    companyId: companyId ?? activeCompanyId,
+    formKey: 'driver_create',
+    enabled: isCreateMode,
+    value: formData,
+    isDirty,
+    onRestore: (draft) => {
+      setFormData((prev) => ({
+        ...prev,
+        ...draft,
+        company_id: companyId ?? prev.company_id ?? null,
+        carrier_id: carrierId ?? prev.carrier_id ?? null,
+      }));
+    },
+  });
 
   useEffect(() => {
     if (!isOpen) return;
@@ -134,6 +162,7 @@ export default function DriverModal({
         toast.success(`Conductor ${formData.nombre} actualizado.`);
       } else {
         await fleetService.createDriver(formData);
+        clearDraft();
         toast.success(`Conductor ${formData.nombre} dado de alta.`);
       }
       onSuccess();
@@ -152,6 +181,31 @@ export default function DriverModal({
       className="max-w-2xl max-h-[90vh] overflow-y-auto p-6"
     >
       <form onSubmit={handleSubmit} className="space-y-5">
+        {hasRestoredDraft && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50/80 dark:bg-emerald-950/30 px-3.5 py-2.5 text-xs text-emerald-900 dark:text-emerald-200">
+            <span>
+              <strong>Borrador recuperado</strong>
+              {restoredAt ? ` (${new Date(restoredAt).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })})` : ''}
+              {' '}(el PIN de acceso nunca se guarda en borrador local).
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                discardDraft();
+                setFormData({
+                  ...INITIAL_FORM,
+                  company_id: companyId ?? null,
+                  carrier_id: carrierId ?? null,
+                });
+                setErrors({});
+              }}
+              className="inline-flex items-center gap-1 rounded-lg border border-emerald-300 dark:border-emerald-700 bg-white dark:bg-slate-900 px-2.5 py-1 font-semibold text-emerald-800 dark:text-emerald-200 hover:bg-emerald-100"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              Descartar
+            </button>
+          </div>
+        )}
         <div className="flex items-center justify-between pb-3 border-b border-stroke dark:border-slate-800">
           <div className="flex items-center gap-2.5">
             <div className="w-9 h-9 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
