@@ -831,6 +831,13 @@ export default function CarrierBillingPage() {
             </div>
           )}
 
+          {selectedBillingIds.length === 0 && readyToInvoiceCount > 0 && (
+            <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-900/60 px-4 py-2.5 text-xs text-slate-600 dark:text-slate-300">
+              Pulsa <strong>Crear borrador</strong> para facturar un servicio individual, o marca la casilla{' '}
+              <strong>Agrupar</strong> en varios servicios del mismo cliente y mes para emitir una factura recapitulativa mensual.
+            </div>
+          )}
+
           {filteredDecas.length === 0 ? (
             <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-8 text-center text-sm text-slate-500">
               No hay servicios DeCA que coincidan con el filtro.
@@ -857,19 +864,31 @@ export default function CarrierBillingPage() {
                     <div className="flex flex-wrap items-start justify-between gap-3">
                       <div className="flex items-start gap-3">
                         {canSelect && billing && (
-                          <input
-                            type="checkbox"
-                            checked={isSelected}
-                            aria-label={`Seleccionar ${deca.numero_deca}`}
-                            onChange={(e) => {
-                              if (e.target.checked) {
-                                setSelectedBillingIds((prev) => [...prev, billing.id]);
-                              } else {
-                                setSelectedBillingIds((prev) => prev.filter((id) => id !== billing.id));
-                              }
-                            }}
-                            className="mt-1 w-5 h-5 rounded border-slate-300"
-                          />
+                          <label
+                            title="Seleccionar este servicio para incluirlo en una factura agrupada mensual o individual"
+                            className={`min-h-[44px] min-w-[44px] flex flex-col items-center justify-center gap-1 px-2 py-1.5 rounded-xl border transition cursor-pointer select-none ${
+                              isSelected
+                                ? 'border-brand-400 bg-brand-50 text-brand-700 dark:border-brand-600 dark:bg-brand-950/40 dark:text-brand-300'
+                                : 'border-slate-200 bg-slate-50/70 text-slate-500 hover:border-slate-300 dark:border-slate-700 dark:bg-slate-800/40 dark:text-slate-400'
+                            }`}
+                          >
+                            <input
+                              type="checkbox"
+                              checked={isSelected}
+                              aria-label={`Seleccionar ${deca.numero_deca} para facturación agrupada`}
+                              onChange={(e) => {
+                                if (e.target.checked) {
+                                  setSelectedBillingIds((prev) => [...prev, billing.id]);
+                                } else {
+                                  setSelectedBillingIds((prev) => prev.filter((id) => id !== billing.id));
+                                }
+                              }}
+                              className="w-4 h-4 rounded border-slate-300 accent-brand-600 cursor-pointer"
+                            />
+                            <span className="text-[10px] font-semibold leading-none">
+                              Agrupar
+                            </span>
+                          </label>
                         )}
                         <div className="space-y-1">
                           <div className="flex items-center gap-2 flex-wrap">
