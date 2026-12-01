@@ -6,7 +6,7 @@
 // relega las estadísticas de masas a una pestaña secundaria.
 // ==============================================================================
 
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import {
   Plus,
@@ -22,12 +22,16 @@ import {
   LifeBuoy,
   ArrowRight,
   MapPin,
+  Euro,
+  Scale,
 } from 'lucide-react';
 import { decaService, filterVigenteServices } from '@/services/decaService';
 import carrierFavoriteService, {
   type CarrierServiceFavorite,
 } from '@/services/carrierFavoriteService';
+import carrierBillingService from '@/services/carrierBillingService';
 import type { DecaDocument } from '@/types/deca';
+import type { CarrierInvoice, CarrierServiceBilling } from '@/types/carrierBilling';
 import type {
   Company,
   FleetComplianceAlert,
@@ -52,31 +56,79 @@ export default function CarrierOperationalHome({
   const [viewTab, setViewTab] = useState<'operativa' | 'estadisticas'>('operativa');
   const [decas, setDecas] = useState<DecaDocument[]>([]);
   const [favorites, setFavorites] = useState<CarrierServiceFavorite[]>([]);
+  const [invoices, setInvoices] = useState<CarrierInvoice[]>([]);
+  const [serviceBillings, setServiceBillings] = useState<CarrierServiceBilling[]>([]);
   const [loadingServices, setLoadingServices] = useState(true);
+  const lastRefreshRef = useRef<number>(0);
 
-  useEffect(() => {
-    let cancelled = false;
-    async function loadOperational() {
-      try {
-        setLoadingServices(true);
-        const [decaList, favList] = await Promise.all([
-          decaService.getAll().catch(() => [] as DecaDocument[]),
-          carrierFavoriteService.getAll(activeCompanyId).catch(() => [] as CarrierServiceFavorite[]),
-        ]);
-        if (cancelled) return;
-        setDecas(decaList);
-        setFavorites(favList);
-      } finally {
-        if (!cancelled) setLoadingServices(false);
-      }
+  const loadOperational = useCallback(async (silent = false) => {
+    try {
+      if (!silent) setLoadingServices(true);
+      const [decaList, favList, invList, billingList] = await Promise.all([
+        decaService.getAll().catch(() => [] as DecaDocument[]),
+        carrierFavoriteService.getAll(activeCompanyId).catch(() => [] as CarrierServiceFavorite[]),
+        activeCompanyId
+          ? carrierBillingService.getInvoices(activeCompanyId).catch(() => [] as CarrierInvoice[])
+          : Promise.resolve([] as CarrierInvoice[]),
+        activeCompanyId
+          ? carrierBillingService.getServiceBillings(activeCompanyId).catch(() => [] as CarrierServiceBilling[])
+          : Promise.resolve([] as CarrierServiceBilling[]),
+      ]);
+      lastRefreshRef.current = Date.now();
+      setDecas(decaList);
+      setFavorites(favList);
+      setInvoices(invList);
+      setServiceBillings(billingList);
+    } finally {
+      if (!silent) setLoadingServices(false);
     }
-    loadOperational();
-    return () => {
-      cancelled = true;
-    };
   }, [activeCompanyId]);
 
+  useEffect(() => {
+    loadOperational(false);
+  }, [loadOperational]);
+
+  // Refrescar contadores y estadísticas al volver a la pestaña (sin necesitar F5 tras finalizar un DeCA)
+  useEffect(() => {
+    const handleResume = () => {
+      if (document.visibilityState && document.visibilityState !== 'visible') return;
+      if (Date.now() - lastRefreshRef.current < 3000) return;
+      loadOperational(true);
+    };
+    window.addEventListener('focus', handleResume);
+    document.addEventListener('visibilitychange', handleResume);
+    return () => {
+      window.removeEventListener('focus', handleResume);
+      document.removeEventListener('visibilitychange', handleResume);
+    };
+  }, [loadOperational]);
+
   const { activeDecas, finishedDecas } = filterVigenteServices(decas);
+
+  const transportMetrics = useMemo(() => {
+    const finishedKg = finishedDecas.reduce((acc, d) => acc + (Number(d.peso_kg) || 0), 0);
+    const activeKg = activeDecas.reduce((acc, d) => acc + (Number(d.peso_kg) || 0), 0);
+    const totalKg = finishedKg + activeKg;
+    const issuedInvoices = invoices.filter((i) => i.invoice_status === 'emitida');
+    const totalInvoiced = issuedInvoices.reduce((acc, i) => acc + (Number(i.total_amount) || 0), 0);
+    const totalPaid = issuedInvoices.reduce((acc, i) => acc + (Number(i.paid_amount) || 0), 0);
+    const totalPending = issuedInvoices.reduce((acc, i) => acc + (Number(i.pending_amount) || 0), 0);
+    const readyToBillCount = serviceBillings.filter(
+      (b) => b.billing_status === 'lista_para_facturar' && !b.active_invoice_id
+    ).length;
+
+    return {
+      finishedKg,
+      totalKg,
+      finishedTons: finishedKg / 1000,
+      totalTons: totalKg / 1000,
+      issuedCount: issuedInvoices.length,
+      totalInvoiced,
+      totalPaid,
+      totalPending,
+      readyToBillCount,
+    };
+  }, [activeDecas, finishedDecas, invoices, serviceBillings]);
   const disEnRuta = recentDIs.filter(
     (d) => d.estado_traslado === 'en_transito' || !d.firmado_transportista
   );
@@ -202,6 +254,16 @@ export default function CarrierOperationalHome({
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
+          <button
+            type="button"
+            onClick={() => loadOperational(false)}
+            disabled={loadingServices}
+            title="Actualizar contadores y servicios DeCA"
+            className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-50 cursor-pointer disabled:opacity-50"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${loadingServices ? 'animate-spin' : ''}`} />
+            Actualizar
+          </button>
           <Link
             href="/residuos/facturacion-transporte"
             className="text-xs font-semibold text-emerald-700 dark:text-emerald-400 hover:underline"
@@ -218,7 +280,119 @@ export default function CarrierOperationalHome({
       </div>
 
       {viewTab === 'estadisticas' ? (
-        <div className="space-y-6">{statisticsSection}</div>
+        <div className="space-y-6">
+          {/* Actividad real de Transporte (DeCA y Facturación) separada de DI RD 553/2020 */}
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                  Actividad de Transporte (Portes DeCA y Facturación)
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Datos actualizados en tiempo real desde tus hojas de ruta DeCA y facturación de transporte.
+                </p>
+              </div>
+              <Link
+                href="/residuos/deca"
+                className="text-xs font-semibold text-brand-600 dark:text-brand-400 hover:underline"
+              >
+                Ver todos los DeCA →
+              </Link>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-4 shadow-xs">
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                    Portes DeCA Finalizados
+                  </span>
+                  <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                </div>
+                <p className="text-2xl font-extrabold text-slate-900 dark:text-white mt-2">
+                  {finishedDecas.length}
+                </p>
+                <p className="text-xs text-slate-500 mt-1">
+                  {activeDecas.length} servicio(s) vigentes / en ruta
+                </p>
+              </div>
+
+              <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-4 shadow-xs">
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                    Masa Transportada (DeCA)
+                  </span>
+                  <Scale className="w-4 h-4 text-brand-600" />
+                </div>
+                <p className="text-2xl font-extrabold text-slate-900 dark:text-white mt-2">
+                  {transportMetrics.finishedTons.toLocaleString('es-ES', {
+                    minimumFractionDigits: 2,
+                    maximumFractionDigits: 2,
+                  })}{' '}
+                  <span className="text-sm font-semibold text-slate-500">t</span>
+                </p>
+                <p className="text-xs text-slate-500 mt-1">
+                  {transportMetrics.finishedKg.toLocaleString('es-ES')} kg entregados ·{' '}
+                  {transportMetrics.totalTons.toLocaleString('es-ES', {
+                    minimumFractionDigits: 2,
+                    maximumFractionDigits: 2,
+                  })}{' '}
+                  t totales (con en ruta)
+                </p>
+              </div>
+
+              <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-4 shadow-xs">
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                    Facturado y Cobrado
+                  </span>
+                  <Euro className="w-4 h-4 text-emerald-600" />
+                </div>
+                <p className="text-2xl font-extrabold text-emerald-700 dark:text-emerald-400 mt-2">
+                  {transportMetrics.totalPaid.toLocaleString('es-ES', {
+                    minimumFractionDigits: 2,
+                    maximumFractionDigits: 2,
+                  })}{' '}
+                  €
+                </p>
+                <p className="text-xs text-slate-500 mt-1">
+                  De{' '}
+                  {transportMetrics.totalInvoiced.toLocaleString('es-ES', {
+                    minimumFractionDigits: 2,
+                    maximumFractionDigits: 2,
+                  })}{' '}
+                  € en {transportMetrics.issuedCount} factura(s) emitidas
+                </p>
+              </div>
+
+              <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-4 shadow-xs">
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                    Pendiente de Cobro
+                  </span>
+                  <Clock className="w-4 h-4 text-amber-600" />
+                </div>
+                <p className="text-2xl font-extrabold text-amber-700 dark:text-amber-400 mt-2">
+                  {transportMetrics.totalPending.toLocaleString('es-ES', {
+                    minimumFractionDigits: 2,
+                    maximumFractionDigits: 2,
+                  })}{' '}
+                  €
+                </p>
+                <p className="text-xs text-slate-500 mt-1">
+                  {transportMetrics.readyToBillCount} servicio(s) valorados sin facturar
+                </p>
+              </div>
+            </div>
+
+            <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-900/50 px-4 py-2.5 text-xs text-slate-600 dark:text-slate-300">
+              <strong>Nota normativa:</strong> Los bloques inferiores (<em>Balance de Masas</em> y{' '}
+              <em>Trazabilidad RD 553/2020</em>) computan exclusivamente <strong>Documentos de Identificación (DI)</strong>{' '}
+              emitidos por operadores; los portes <strong>Solo DeCA</strong> se reflejan arriba en tu actividad de transporte.
+            </div>
+          </div>
+
+          {statisticsSection}
+        </div>
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
           {/* Columna principal: Servicios de hoy y recientes */}
