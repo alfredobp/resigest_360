@@ -7,6 +7,7 @@ import { createClient } from "@/lib/supabase/client";
 import { companyService } from "@/services/companyService";
 import adminPlatformService from "@/services/adminPlatformService";
 import { useTenant } from "@/context/TenantContext";
+import { purgeDrafts } from "@/lib/draftStorage";
 import { useOnboarding } from "@/context/OnboardingContext";
 import { Compass } from "lucide-react";
 import { useRouter } from "next/navigation";
@@ -21,7 +22,7 @@ interface UserProfile {
 }
 
 export default function UserDropdown() {
-  const { activeCompanyId } = useTenant();
+  const { activeCompanyId, tenant } = useTenant();
   const [isOpen, setIsOpen] = useState(false);
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [isAdmin, setIsAdmin] = useState(false);
@@ -120,6 +121,10 @@ export default function UserDropdown() {
   }
 
   const handleSignOut = async () => {
+    const uid = profile?.id || tenant?.userId;
+    if (uid) {
+      purgeDrafts({ userId: uid });
+    }
     companyService.setActiveCompanyId(null);
     const supabase = createClient();
     await supabase.auth.signOut();

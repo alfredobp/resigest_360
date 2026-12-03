@@ -910,4 +910,53 @@ describe('carrierBillingService (Fase 2A — 8 comprobaciones de aceptación del
       )
     ).rejects.toThrow('rectificativa');
   });
+
+  it('cancelInvoiceDraft valida existencia y estado borrador, gestiona errores y libera servicios vinculados', async () => {
+    // 1. Factura inexistente
+    mockSupabase.from.mockReturnValueOnce(makeChain(null));
+    await expect(carrierBillingService.cancelInvoiceDraft(404, 10)).rejects.toThrow(
+      'Factura no encontrada'
+    );
+
+    // 2. Factura ya emitida -> rechazada
+    mockSupabase.from.mockReturnValueOnce(
+      makeChain({ id: 92, invoice_status: 'emitida', total_amount: 121 })
+    );
+    await expect(carrierBillingService.cancelInvoiceDraft(92, 10)).rejects.toThrow(
+      'Solo se pueden descartar o anular facturas en estado borrador'
+    );
+
+    // 3. Error al actualizar estado a anulada
+    mockSupabase.from
+      .mockReturnValueOnce(makeChain({ id: 93, invoice_status: 'borrador', total_amount: 121 }))
+      .mockReturnValueOnce(makeChain(null, { message: 'cancel upd err' }));
+    await expect(carrierBillingService.cancelInvoiceDraft(93, 10)).rejects.toThrow(
+      'Error al anular el borrador: cancel upd err'
+    );
+
+    // 4. Camino feliz -> anula borrador y desbloquea carrier_service_billings
+    const unlockChain = makeChain(null, null);
+    mockSupabase.from
+      .mockReturnValueOnce(makeChain({ id: 94, invoice_status: 'borrador', total_amount: 121 }))
+      .mockReturnValueOnce(
+        makeChain({
+          id: 94,
+          invoice_number: 'F-2026-00094',
+          invoice_status: 'anulada',
+          collection_status: 'sin_facturar',
+          pending_amount: 0,
+        })
+      )
+      .mockReturnValueOnce(unlockChain);
+
+    const cancelled = await carrierBillingService.cancelInvoiceDraft(94, 10);
+    expect(cancelled.invoice_status).toBe('anulada');
+    expect(cancelled.pending_amount).toBe(0);
+    expect(unlockChain.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        active_invoice_id: null,
+        billing_status: 'lista_para_facturar',
+      })
+    );
+  });
 });

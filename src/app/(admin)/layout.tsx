@@ -6,6 +6,7 @@ import ProfileSelectionModal from "@/components/onboarding/ProfileSelectionModal
 import { useTenant } from "@/context/TenantContext";
 import { toast } from "@/context/ToastContext";
 import { getDenialNoticeMessage } from "@/lib/profiles/moduleCatalog";
+import { purgeDrafts } from "@/lib/draftStorage";
 import { createClient } from "@/lib/supabase/client";
 import AppHeader from "@/layout/AppHeader";
 import AppSidebar from "@/layout/AppSidebar";
@@ -121,10 +122,13 @@ export default function AdminLayout({
   children: React.ReactNode;
 }) {
   const { isExpanded, isHovered, isMobileOpen } = useSidebar();
-  const { isAccountBlocked, blockedReason, isPlatformAdmin } = useTenant();
+  const { tenant, isAccountBlocked, blockedReason, isPlatformAdmin } = useTenant();
   const router = useRouter();
 
   const handleBlockedSignOut = async () => {
+    if (tenant?.userId) {
+      purgeDrafts({ userId: tenant.userId });
+    }
     const { createClient } = await import("@/lib/supabase/client");
     const supabase = createClient();
     await supabase.auth.signOut();

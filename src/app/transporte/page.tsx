@@ -157,7 +157,7 @@ export default function TransporteMobileHomePage() {
   const disEnTransito = dis.filter((d) => d.estado_traslado === 'en_transito');
 
   return (
-    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 pb-20">
+    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 pb-20 md:pb-8">
       <Suspense fallback={null}>
         <DeniedQueryNotice />
       </Suspense>

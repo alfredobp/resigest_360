@@ -549,6 +549,61 @@ export const carrierBillingService = {
   },
 
   /**
+   * Descarta/anula un borrador de factura y libera los servicios de transporte vinculados
+   * de vuelta a estado 'lista_para_facturar' para poder editar importes o reagruparlos.
+   */
+  async cancelInvoiceDraft(invoiceId: number, companyId?: number | null): Promise<CarrierInvoice> {
+    await requireUser();
+    const scopedCompanyId = resolveCompanyId(companyId);
+
+    const { data: invoice, error: fetchErr } = await supabase
+      .from('carrier_invoices')
+      .select('*')
+      .eq('id', invoiceId)
+      .eq('company_id', scopedCompanyId)
+      .maybeSingle();
+
+    if (fetchErr || !invoice) {
+      throw new Error('Factura no encontrada o sin acceso en la empresa activa.');
+    }
+    if (invoice.invoice_status !== 'borrador') {
+      throw new Error(
+        `Solo se pueden descartar o anular facturas en estado borrador (estado actual: ${invoice.invoice_status}). Para facturas emitidas utiliza Emitir rectificativa.`
+      );
+    }
+
+    const now = new Date().toISOString();
+    const { data: updated, error: updateErr } = await supabase
+      .from('carrier_invoices')
+      .update({
+        invoice_status: 'anulada',
+        collection_status: 'sin_facturar',
+        pending_amount: 0,
+        updated_at: now,
+      })
+      .eq('id', invoiceId)
+      .eq('company_id', scopedCompanyId)
+      .select()
+      .single();
+
+    if (updateErr) {
+      throw new Error(`Error al anular el borrador: ${updateErr.message}`);
+    }
+
+    await supabase
+      .from('carrier_service_billings')
+      .update({
+        active_invoice_id: null,
+        billing_status: 'lista_para_facturar',
+        updated_at: now,
+      })
+      .eq('company_id', scopedCompanyId)
+      .eq('active_invoice_id', invoiceId);
+
+    return updated as CarrierInvoice;
+  },
+
+  /**
    * Emite una factura rectificativa trazable (serie R) conservando intacta la factura original.
    */
   async rectifyInvoice(

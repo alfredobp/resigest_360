@@ -188,6 +188,8 @@ export default function CarrierBillingPage() {
 
   // Modal: Confirmar revisión humana y emisión de factura
   const [issueModalInvoice, setIssueModalInvoice] = useState<CarrierInvoice | null>(null);
+  // Modal: Confirmar descarte/anulación de borrador de factura
+  const [cancelDraftModalInvoice, setCancelDraftModalInvoice] = useState<CarrierInvoice | null>(null);
   // Modal: Confirmar envío de borrador a Holded
   const [holdedSyncModalInvoice, setHoldedSyncModalInvoice] = useState<CarrierInvoice | null>(null);
   // Modal: Confirmar eliminación de tarifa
@@ -276,10 +278,22 @@ export default function CarrierBillingPage() {
 
   const filteredDecas = useMemo(
     () =>
-      latestDecas.filter((d) =>
-        matchesFilters(d.cargador_razon_social, d.cargador_nif, d.fecha_transporte, d.numero_deca)
-      ),
-    [latestDecas, matchesFilters]
+      latestDecas.filter((d) => {
+        const billing = billingByDecaId.get(d.id);
+        return (
+          matchesFilters(d.cargador_razon_social, d.cargador_nif, d.fecha_transporte, d.numero_deca) ||
+          Boolean(
+            billing &&
+              matchesFilters(
+                billing.payer_name,
+                billing.payer_nif,
+                billing.service_date,
+                d.numero_deca
+              )
+          )
+        );
+      }),
+    [latestDecas, billingByDecaId, matchesFilters]
   );
 
   const filteredInvoices = useMemo(
@@ -454,6 +468,23 @@ export default function CarrierBillingPage() {
       await loadAll();
     } catch (err: any) {
       toast.error(err?.message || 'No se pudo emitir la factura.');
+    } finally {
+      setBusyAction(false);
+    }
+  };
+
+  const handleConfirmCancelDraft = async () => {
+    if (!cancelDraftModalInvoice || !activeCompanyId || busyAction) return;
+    try {
+      setBusyAction(true);
+      await carrierBillingService.cancelInvoiceDraft(cancelDraftModalInvoice.id, activeCompanyId);
+      toast.success(
+        `Borrador ${cancelDraftModalInvoice.invoice_number} descartado. Los servicios vuelven a estar listos para editar o facturar.`
+      );
+      setCancelDraftModalInvoice(null);
+      await loadAll();
+    } catch (err: any) {
+      toast.error(err?.message || 'No se pudo descartar el borrador de factura.');
     } finally {
       setBusyAction(false);
     }
@@ -1156,15 +1187,26 @@ export default function CarrierBillingPage() {
                       Descargar PDF
                     </button>
                     {permissions.canIssue && inv.invoice_status === 'borrador' && (
-                      <button
-                        type="button"
-                        disabled={busyAction}
-                        onClick={() => handleIssueInvoice(inv)}
-                        className="min-h-[44px] inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer"
-                      >
-                        <CheckCircle2 className="w-4 h-4" />
-                        Revisar y Emitir
-                      </button>
+                      <>
+                        <button
+                          type="button"
+                          disabled={busyAction}
+                          onClick={() => handleIssueInvoice(inv)}
+                          className="min-h-[44px] inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer"
+                        >
+                          <CheckCircle2 className="w-4 h-4" />
+                          Revisar y Emitir
+                        </button>
+                        <button
+                          type="button"
+                          disabled={busyAction}
+                          onClick={() => setCancelDraftModalInvoice(inv)}
+                          className="min-h-[44px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-rose-200 dark:border-rose-800 bg-rose-50/70 dark:bg-rose-950/30 text-rose-700 dark:text-rose-300 hover:bg-rose-100 text-xs font-semibold cursor-pointer"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                          Descartar borrador
+                        </button>
+                      </>
                     )}
                     {permissions.canIssue &&
                       inv.invoice_status === 'emitida' &&
@@ -1988,6 +2030,27 @@ export default function CarrierBillingPage() {
             : ''
         }
         confirmLabel="Enviar borrador a Holded"
+        cancelLabel="Cancelar"
+        isLoading={busyAction}
+      />
+
+      {/* MODAL DE PLATAFORMA: CONFIRMAR DESCARTE DE BORRADOR */}
+      <ConfirmModal
+        isOpen={Boolean(cancelDraftModalInvoice)}
+        onClose={() => setCancelDraftModalInvoice(null)}
+        onConfirm={handleConfirmCancelDraft}
+        variant="danger"
+        title={
+          cancelDraftModalInvoice
+            ? `Descartar borrador ${cancelDraftModalInvoice.invoice_number}`
+            : 'Descartar borrador de factura'
+        }
+        message={
+          cancelDraftModalInvoice
+            ? `¿Seguro que quieres descartar el borrador ${cancelDraftModalInvoice.invoice_number} (${cancelDraftModalInvoice.payer_name})? Quedará marcado como anulado y sus servicios de transporte volverán a «Lista para facturar» para que puedas modificar importes o reagruparlos.`
+            : ''
+        }
+        confirmLabel="Sí, descartar borrador"
         cancelLabel="Cancelar"
         isLoading={busyAction}
       />

@@ -23,7 +23,7 @@ export default function CarrierMobileNav() {
   return (
     <nav
       aria-label="Navegación principal transportista"
-      className="fixed bottom-0 inset-x-0 z-30 bg-white/95 dark:bg-slate-900/95 backdrop-blur border-t border-slate-200 dark:border-slate-800 shadow-lg"
+      className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 dark:bg-slate-900/95 backdrop-blur border-t border-slate-200 dark:border-slate-800 shadow-lg"
     >
       <div className="max-w-lg mx-auto grid grid-cols-5">
         {NAV_ITEMS.map((item) => {
