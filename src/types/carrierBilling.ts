@@ -200,6 +200,7 @@ export interface CarrierInvoicePayment {
   method: PaymentMethodType;
   reference?: string | null;
   evidence_note?: string | null;
+  external_event_id?: string | null;
   is_test_mode: boolean;
   created_by_email?: string | null;
   created_at: string;
@@ -286,4 +287,77 @@ export interface CarrierBillingPermissions {
   canIssue: boolean;
   canManagePayments: boolean;
   denialReason?: string;
+}
+
+// ==============================================================================
+// FASE 2C: PASARELA DE PAGO DE PRUEBA (STRIPE TEST + SANDBOX SIN CUSTODIA)
+// ==============================================================================
+
+export type PaymentLinkProvider = 'stripe_test' | 'sandbox_simulado';
+
+export type PaymentLinkStatus =
+  | 'activo'
+  | 'completado'
+  | 'fallido'
+  | 'expirado'
+  | 'reembolsado'
+  | 'cancelado';
+
+export type SandboxPaymentAction =
+  | 'simular_cobro_total'
+  | 'simular_cobro_parcial'
+  | 'simular_fallo'
+  | 'simular_devolucion';
+
+export interface CarrierPaymentLink {
+  id: number;
+  user_id: string;
+  company_id: number;
+  invoice_id: number;
+  token: string;
+  provider: PaymentLinkProvider;
+  provider_session_id?: string | null;
+  provider_account_id?: string | null;
+  checkout_url: string;
+  amount: number;
+  currency: string;
+  status: PaymentLinkStatus;
+  is_test_mode: boolean;
+  expires_at?: string | null;
+  last_error?: string | null;
+  idempotency_key?: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CreatePaymentLinkInput {
+  invoice_id: number;
+  amount?: number;
+  force_sandbox?: boolean;
+  idempotency_key?: string;
+}
+
+export interface PublicInvoicePaymentSummary {
+  token: string;
+  provider: PaymentLinkProvider;
+  status: PaymentLinkStatus;
+  amount: number;
+  currency: string;
+  is_test_mode: boolean;
+  last_error?: string | null;
+  expires_at?: string | null;
+  invoice: {
+    id: number;
+    invoice_number: string;
+    issue_date: string;
+    due_date: string;
+    issuer_name: string;
+    issuer_nif: string;
+    payer_name: string;
+    payer_nif: string;
+    total_amount: number;
+    paid_amount: number;
+    pending_amount: number;
+    collection_status: CarrierCollectionStatus;
+  };
 }

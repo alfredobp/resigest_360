@@ -104,6 +104,9 @@ export function sanitizeCompanySecrets(
     holded_api_key: company.holded_api_key
       ? `••••${String(company.holded_api_key).slice(-4)}`
       : company.holded_api_key,
+    stripe_account_id: company.stripe_account_id
+      ? `acct_••••${String(company.stripe_account_id).slice(-4)}`
+      : company.stripe_account_id,
   };
 }
 

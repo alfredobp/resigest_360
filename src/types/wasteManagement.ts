@@ -408,6 +408,9 @@ export interface Company {
   // Integración Holded
   holded_api_key?: string;
 
+  // Pasarela Stripe Connect sin custodia (Fase 2C - Modo Prueba acct_...)
+  stripe_account_id?: string | null;
+
   // Firma electrónica con Certificado Digital (AutoFirma / PAdES)
   firma_electronica_activa?: boolean;
 
@@ -529,6 +532,9 @@ export interface CompanyFormData {
 
   // Integración Holded
   holded_api_key?: string;
+
+  // Pasarela Stripe Connect sin custodia (Fase 2C - Modo Prueba acct_...)
+  stripe_account_id?: string | null;
 
   // Firma electrónica con Certificado Digital (AutoFirma / PAdES)
   firma_electronica_activa?: boolean;

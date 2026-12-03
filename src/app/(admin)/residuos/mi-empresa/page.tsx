@@ -206,6 +206,7 @@ export default function MiEmpresaPage() {
           sira_password: data.sira_password || '',
           sira_activo: data.sira_activo || false,
           holded_api_key: data.holded_api_key || '',
+          stripe_account_id: data.stripe_account_id || '',
           firma_electronica_activa: Boolean(data.firma_electronica_activa),
           mostrar_ayudas_ui: Boolean(data.mostrar_ayudas_ui),
           app_config: {
@@ -1325,6 +1326,40 @@ export default function MiEmpresaPage() {
                             </div>
                           );
                         })}
+                      </div>
+                    )}
+
+                    {(formData.tipo_empresa === 'transportista' ||
+                      formData.perfil_operativo === 'transportista') && (
+                      <div className="border border-slate-200 dark:border-slate-800 rounded-xl p-4 space-y-3">
+                        <div>
+                          <h4 className="text-sm font-semibold text-slate-900 dark:text-white">
+                            Pasarela de Cobros sin Custodia — Stripe Connect (Modo Prueba)
+                          </h4>
+                          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                            Opcional. Si indicas tu identificador de cuenta conectada de pruebas (<code>acct_...</code>), Stripe Test liquidará los cobros directamente en tu cuenta sin pasar por ResiGest 360 (PSD2). Si lo dejas vacío, el sistema usará el Simulador Sandbox integrado sin cargos reales.
+                          </p>
+                        </div>
+                        <div className="max-w-md">
+                          <label
+                            htmlFor="stripe_account_id_input"
+                            className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1"
+                          >
+                            ID Cuenta Conectada Stripe Test (opcional)
+                          </label>
+                          <Input
+                            id="stripe_account_id_input"
+                            placeholder="Ej: acct_1PxyzTestAccount"
+                            disabled={!canManageCompany}
+                            value={formData.stripe_account_id || ''}
+                            onChange={(e) =>
+                              setFormData((prev) => ({
+                                ...prev,
+                                stripe_account_id: e.target.value.trim(),
+                              }))
+                            }
+                          />
+                        </div>
                       </div>
                     )}
                   </div>

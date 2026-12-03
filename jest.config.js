@@ -101,6 +101,11 @@ module.exports = {
     'src/lib/validations/carrierBilling.ts',
     'src/services/carrierBillingService.ts',
     'src/lib/pdf/carrierInvoicePdf.ts',
+    'src/lib/validations/carrierPaymentGateway.ts',
+    'src/services/carrierPaymentGatewayService.ts',
+    'src/app/api/carrier-billing/payment-link/route.ts',
+    'src/app/api/public/pay-invoice/route.ts',
+    'src/app/api/public/stripe-webhook/route.ts',
     '!src/**/*.d.ts',
   ],
   coverageReporters: ['text', 'lcov', 'clover'],
@@ -526,6 +531,36 @@ module.exports = {
       statements: 80
     },
     './src/lib/pdf/carrierInvoicePdf.ts': {
+      branches: 80,
+      functions: 80,
+      lines: 80,
+      statements: 80
+    },
+    './src/lib/validations/carrierPaymentGateway.ts': {
+      branches: 80,
+      functions: 80,
+      lines: 80,
+      statements: 80
+    },
+    './src/services/carrierPaymentGatewayService.ts': {
+      branches: 80,
+      functions: 80,
+      lines: 80,
+      statements: 80
+    },
+    './src/app/api/carrier-billing/payment-link/route.ts': {
+      branches: 80,
+      functions: 80,
+      lines: 80,
+      statements: 80
+    },
+    './src/app/api/public/pay-invoice/route.ts': {
+      branches: 80,
+      functions: 80,
+      lines: 80,
+      statements: 80
+    },
+    './src/app/api/public/stripe-webhook/route.ts': {
       branches: 80,
       functions: 80,
       lines: 80,

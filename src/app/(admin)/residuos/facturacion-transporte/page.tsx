@@ -26,6 +26,9 @@ import {
   FileDown,
   CloudUpload,
   Archive,
+  CreditCard,
+  Copy,
+  ExternalLink,
 } from 'lucide-react';
 import { useTenant } from '@/context/TenantContext';
 import { toast } from '@/context/ToastContext';
@@ -39,6 +42,7 @@ import Label from '@/components/form/Label';
 import { decaService, filterVigenteServices } from '@/services/decaService';
 import { companyService } from '@/services/companyService';
 import carrierBillingService from '@/services/carrierBillingService';
+import carrierPaymentGatewayService from '@/services/carrierPaymentGatewayService';
 import { generateIdempotencyKey } from '@/lib/draftStorage';
 import {
   buildCarrierInvoiceFilename,
@@ -63,6 +67,7 @@ import type {
   CarrierCollectionStatus,
   CarrierInvoice,
   CarrierInvoiceStatus,
+  CarrierPaymentLink,
   CarrierServiceBilling,
   CarrierTariff,
   PaymentEntryType,
@@ -139,6 +144,7 @@ export default function CarrierBillingPage() {
   const [tariffs, setTariffs] = useState<CarrierTariff[]>([]);
   const [serviceBillings, setServiceBillings] = useState<CarrierServiceBilling[]>([]);
   const [invoices, setInvoices] = useState<CarrierInvoice[]>([]);
+  const [paymentLinks, setPaymentLinks] = useState<CarrierPaymentLink[]>([]);
 
   // Filtros compartidos
   const [searchQuery, setSearchQuery] = useState('');
@@ -199,6 +205,12 @@ export default function CarrierBillingPage() {
   const [rectifyModalInvoice, setRectifyModalInvoice] = useState<CarrierInvoice | null>(null);
   const [rectifyReason, setRectifyReason] = useState('');
 
+  // Modal: Pasarela de Pago en Modo Prueba (Fase 2C)
+  const [gatewayModalInvoice, setGatewayModalInvoice] = useState<CarrierInvoice | null>(null);
+  const [gatewayAmount, setGatewayAmount] = useState<number>(0);
+  const [gatewayForceSandbox, setGatewayForceSandbox] = useState<boolean>(false);
+  const [linkToCancel, setLinkToCancel] = useState<CarrierPaymentLink | null>(null);
+
   const loadAll = useCallback(async () => {
     if (!activeCompanyId) return;
     try {
@@ -215,15 +227,17 @@ export default function CarrierBillingPage() {
         )
       );
 
-      const [tariffRes, billingRes, invoiceRes] = await Promise.allSettled([
+      const [tariffRes, billingRes, invoiceRes, linksRes] = await Promise.allSettled([
         carrierBillingService.getTariffs(activeCompanyId),
         carrierBillingService.getServiceBillings(activeCompanyId),
         carrierBillingService.getInvoices(activeCompanyId),
+        carrierPaymentGatewayService.getPaymentLinks(activeCompanyId),
       ]);
 
       if (tariffRes.status === 'fulfilled') setTariffs(tariffRes.value);
       if (billingRes.status === 'fulfilled') setServiceBillings(billingRes.value);
       if (invoiceRes.status === 'fulfilled') setInvoices(invoiceRes.value);
+      if (linksRes.status === 'fulfilled') setPaymentLinks(linksRes.value);
 
       const rejected = [tariffRes, billingRes, invoiceRes].find((r) => r.status === 'rejected') as
         | PromiseRejectedResult
@@ -247,6 +261,21 @@ export default function CarrierBillingPage() {
     } else {
       setLoading(false);
     }
+  }, [permissions.canView, activeCompanyId, loadAll]);
+
+  // Autorrefrescar al volver desde la pestaña de la pasarela de pago de prueba (sin requerir F5)
+  useEffect(() => {
+    if (!permissions.canView || !activeCompanyId) return;
+    const handleFocusRefresh = () => {
+      if (document.visibilityState && document.visibilityState !== 'visible') return;
+      loadAll();
+    };
+    window.addEventListener('focus', handleFocusRefresh);
+    document.addEventListener('visibilitychange', handleFocusRefresh);
+    return () => {
+      window.removeEventListener('focus', handleFocusRefresh);
+      document.removeEventListener('visibilitychange', handleFocusRefresh);
+    };
   }, [permissions.canView, activeCompanyId, loadAll]);
 
   const { allLatest: latestDecas } = useMemo(() => filterVigenteServices(decas), [decas]);
@@ -543,6 +572,58 @@ export default function CarrierBillingPage() {
       toast.error(err?.message || 'No se pudo registrar el movimiento de cobro.');
     } finally {
       setBusyAction(false);
+    }
+  };
+
+  const openGatewayModal = (inv: CarrierInvoice) => {
+    setGatewayModalInvoice(inv);
+    setGatewayAmount(Number(inv.pending_amount) || 0);
+    setGatewayForceSandbox(false);
+  };
+
+  const handleCreatePaymentLink = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!gatewayModalInvoice || !activeCompanyId || busyAction) return;
+    try {
+      setBusyAction(true);
+      const link = await carrierPaymentGatewayService.createPaymentLink({
+        invoice_id: gatewayModalInvoice.id,
+        amount: Number(gatewayAmount),
+        force_sandbox: gatewayForceSandbox,
+        idempotency_key: generateIdempotencyKey('paylink'),
+      });
+      toast.success(
+        `Enlace de cobro en Modo Prueba generado (${link.provider === 'stripe_test' ? 'Stripe Test' : 'Sandbox Integrado'}).`
+      );
+      await loadAll();
+    } catch (err: any) {
+      toast.error(err?.message || 'No se pudo generar el enlace de pago de prueba.');
+    } finally {
+      setBusyAction(false);
+    }
+  };
+
+  const handleConfirmCancelPaymentLink = async () => {
+    if (!linkToCancel || !activeCompanyId || busyAction) return;
+    try {
+      setBusyAction(true);
+      await carrierPaymentGatewayService.cancelPaymentLink(linkToCancel.id, activeCompanyId);
+      toast.success('Enlace de pago cancelado.');
+      setLinkToCancel(null);
+      await loadAll();
+    } catch (err: any) {
+      toast.error(err?.message || 'No se pudo cancelar el enlace de pago.');
+    } finally {
+      setBusyAction(false);
+    }
+  };
+
+  const handleCopyPaymentUrl = async (url: string) => {
+    try {
+      await navigator.clipboard.writeText(url);
+      toast.success('Enlace de pago de prueba copiado al portapapeles.');
+    } catch {
+      toast.info('Abre la pasarela directamente con el botón «Abrir pasarela».');
     }
   };
 
@@ -1225,6 +1306,16 @@ export default function CarrierBillingPage() {
                       inv.invoice_status === 'emitida' &&
                       inv.invoice_type !== 'rectificativa' && (
                         <>
+                          {Number(inv.pending_amount) > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => openGatewayModal(inv)}
+                              className="min-h-[44px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-violet-300 dark:border-violet-700 bg-violet-50/80 dark:bg-violet-950/30 text-violet-800 dark:text-violet-200 hover:bg-violet-100 text-xs font-bold cursor-pointer"
+                            >
+                              <CreditCard className="w-4 h-4" />
+                              Pasarela de pago (Prueba)
+                            </button>
+                          )}
                           <button
                             type="button"
                             onClick={() => {
@@ -1329,24 +1420,36 @@ export default function CarrierBillingPage() {
                     )}
 
                     {permissions.canManagePayments && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setPaymentModalInvoice(inv);
-                          setPaymentForm({
-                            entry_type: 'cobro',
-                            payment_date: new Date().toISOString().split('T')[0],
-                            amount: Number(inv.pending_amount) || 0,
-                            method: 'transferencia',
-                            reference: '',
-                            evidence_note: '',
-                          });
-                        }}
-                        className="min-h-[44px] inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-bold cursor-pointer"
-                      >
-                        <Plus className="w-4 h-4" />
-                        Registrar movimiento de cobro
-                      </button>
+                      <div className="flex flex-wrap items-center gap-2">
+                        {Number(inv.pending_amount) > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => openGatewayModal(inv)}
+                            className="min-h-[44px] inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-violet-300 dark:border-violet-700 bg-violet-50/80 dark:bg-violet-950/30 text-violet-800 dark:text-violet-200 hover:bg-violet-100 text-xs font-bold cursor-pointer"
+                          >
+                            <CreditCard className="w-4 h-4" />
+                            Pasarela de pago (Prueba)
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setPaymentModalInvoice(inv);
+                            setPaymentForm({
+                              entry_type: 'cobro',
+                              payment_date: new Date().toISOString().split('T')[0],
+                              amount: Number(inv.pending_amount) || 0,
+                              method: 'transferencia',
+                              reference: '',
+                              evidence_note: '',
+                            });
+                          }}
+                          className="min-h-[44px] inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-bold cursor-pointer"
+                        >
+                          <Plus className="w-4 h-4" />
+                          Registrar movimiento manual
+                        </button>
+                      </div>
                     )}
                   </div>
                 );
@@ -2052,6 +2155,200 @@ export default function CarrierBillingPage() {
         }
         confirmLabel="Sí, descartar borrador"
         cancelLabel="Cancelar"
+        isLoading={busyAction}
+      />
+
+      {/* MODAL DE PLATAFORMA: PASARELA DE PAGO EN MODO PRUEBA (FASE 2C) */}
+      <Modal
+        isOpen={Boolean(gatewayModalInvoice)}
+        onClose={() => setGatewayModalInvoice(null)}
+        className="max-w-2xl p-6"
+      >
+        {gatewayModalInvoice && (() => {
+          const freshInv =
+            invoices.find((i) => i.id === gatewayModalInvoice.id) || gatewayModalInvoice;
+          const invoiceLinks = paymentLinks.filter((l) => l.invoice_id === freshInv.id);
+          return (
+            <div className="space-y-4">
+              <div className="border-b border-slate-200 dark:border-slate-800 pb-3">
+                <div className="flex items-center gap-2">
+                  <CreditCard className="w-5 h-5 text-violet-600" />
+                  <h2 className="text-lg font-bold text-slate-900 dark:text-white">
+                    Pasarela de Pago Online · {freshInv.invoice_number}
+                  </h2>
+                </div>
+                <p className="text-xs text-slate-500 mt-1">
+                  Pagador: <strong>{freshInv.payer_name}</strong> · Pendiente actual:{' '}
+                  <strong>{formatEuro(freshInv.pending_amount)}</strong>
+                </p>
+              </div>
+
+              <div className="rounded-xl border border-amber-200 dark:border-amber-800/60 bg-amber-50/70 dark:bg-amber-950/30 p-3.5 text-xs text-amber-950 dark:text-amber-200 space-y-1">
+                <p className="font-bold">
+                  Modo Prueba Activo (Fase 2C) · Sin custodia de fondos (PSD2) · Cero cargos reales
+                </p>
+                <p>
+                  Si hay clave <code className="font-mono">STRIPE_SECRET_KEY=sk_test_...</code>{' '}
+                  configurada generará una sesión alojada en Stripe Checkout Test (con liquidación directa a{' '}
+                  <code className="font-mono">
+                    {activeCompany?.stripe_account_id || 'cuenta conectada del transportista'}
+                  </code>
+                  ); en caso contrario abrirá el <strong>Simulador Sandbox integrado</strong> para validar cobros totales, parciales, rechazos y devoluciones.
+                </p>
+              </div>
+
+              {Number(freshInv.pending_amount) > 0 && (
+                <form onSubmit={handleCreatePaymentLink} className="space-y-3 rounded-xl border border-slate-200 dark:border-slate-800 p-4">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
+                    <div>
+                      <Label htmlFor="gateway_amount" required>
+                        Importe a solicitar en el enlace (€)
+                      </Label>
+                      <Input
+                        id="gateway_amount"
+                        type="number"
+                        step="0.01"
+                        min="0.01"
+                        max={String(Number(freshInv.pending_amount))}
+                        value={gatewayAmount}
+                        onChange={(e) => setGatewayAmount(Number(e.target.value))}
+                      />
+                    </div>
+                    <button
+                      type="submit"
+                      disabled={busyAction}
+                      className="min-h-[44px] inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-violet-600 hover:bg-violet-700 disabled:opacity-50 text-white text-xs font-bold cursor-pointer"
+                    >
+                      <CreditCard className="w-4 h-4" />
+                      {busyAction ? 'Generando enlace...' : 'Generar enlace de pago (Prueba)'}
+                    </button>
+                  </div>
+                  <label className="inline-flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={gatewayForceSandbox}
+                      onChange={(e) => setGatewayForceSandbox(e.target.checked)}
+                      className="h-4 w-4 rounded border-slate-300 text-violet-600 focus:ring-violet-500"
+                    />
+                    <span>
+                      Usar el Simulador Sandbox interno de ResiGest 360 (incluso si Stripe Test está configurado)
+                    </span>
+                  </label>
+                </form>
+              )}
+
+              <div className="space-y-2">
+                <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                  Enlaces generados para esta factura ({invoiceLinks.length})
+                </h3>
+                {invoiceLinks.length === 0 ? (
+                  <p className="text-xs text-slate-500 py-3 text-center rounded-xl bg-slate-50 dark:bg-slate-800/40">
+                    Aún no se ha generado ningún enlace de cobro para esta factura.
+                  </p>
+                ) : (
+                  <div className="space-y-2 max-h-64 overflow-y-auto pr-1">
+                    {invoiceLinks.map((lnk) => (
+                      <div
+                        key={lnk.id}
+                        className="rounded-xl border border-slate-200 dark:border-slate-800 p-3 text-xs space-y-2 bg-slate-50/70 dark:bg-slate-800/40"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <Badge
+                              variant="light"
+                              color={
+                                lnk.status === 'completado'
+                                  ? 'success'
+                                  : lnk.status === 'fallido' || lnk.status === 'reembolsado'
+                                    ? 'error'
+                                    : lnk.status === 'activo'
+                                      ? 'info'
+                                      : 'light'
+                              }
+                            >
+                              {lnk.status.toUpperCase()}
+                            </Badge>
+                            <span className="font-mono font-bold text-slate-900 dark:text-white">
+                              {formatEuro(lnk.amount)}
+                            </span>
+                            <span className="text-slate-500">
+                              · {lnk.provider === 'stripe_test' ? 'Stripe Checkout Test' : 'Sandbox Integrado'}
+                            </span>
+                          </div>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {(lnk.status === 'activo' || lnk.status === 'fallido' || lnk.status === 'completado') && (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => handleCopyPaymentUrl(lnk.checkout_url)}
+                                  className="min-h-[36px] inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-100 font-semibold cursor-pointer"
+                                >
+                                  <Copy className="w-3.5 h-3.5" />
+                                  Copiar
+                                </button>
+                                <a
+                                  href={lnk.checkout_url}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="min-h-[36px] inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-violet-600 hover:bg-violet-700 text-white font-semibold"
+                                >
+                                  <ExternalLink className="w-3.5 h-3.5" />
+                                  Abrir pasarela
+                                </a>
+                              </>
+                            )}
+                            {(lnk.status === 'activo' || lnk.status === 'fallido') && (
+                              <button
+                                type="button"
+                                onClick={() => setLinkToCancel(lnk)}
+                                className="min-h-[36px] inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 hover:bg-rose-50 font-semibold cursor-pointer"
+                              >
+                                <X className="w-3.5 h-3.5" />
+                                Cancelar
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                        {lnk.last_error && (
+                          <p className="text-[11px] text-rose-600 dark:text-rose-400">
+                            Último fallo registrado: {lnk.last_error}
+                          </p>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div className="flex justify-end pt-2 border-t border-slate-100 dark:border-slate-800">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setGatewayModalInvoice(null)}
+                >
+                  Cerrar
+                </Button>
+              </div>
+            </div>
+          );
+        })()}
+      </Modal>
+
+      {/* MODAL DE PLATAFORMA: CONFIRMAR CANCELACIÓN DE ENLACE DE PAGO */}
+      <ConfirmModal
+        isOpen={Boolean(linkToCancel)}
+        onClose={() => setLinkToCancel(null)}
+        onConfirm={handleConfirmCancelPaymentLink}
+        variant="danger"
+        title="Cancelar enlace de pago de prueba"
+        message={
+          linkToCancel
+            ? `¿Seguro que deseas invalidar este enlace de pago por ${formatEuro(linkToCancel.amount)}? El saldo pendiente de la factura no se alterará y podrás generar otro enlace cuando quieras.`
+            : ''
+        }
+        confirmLabel="Sí, cancelar enlace"
+        cancelLabel="Volver"
         isLoading={busyAction}
       />
 

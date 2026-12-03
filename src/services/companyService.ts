@@ -534,6 +534,9 @@ export const companyService = {
     if (typeof normalizedUpdate.holded_api_key === 'string' && normalizedUpdate.holded_api_key.startsWith('••••')) {
       delete normalizedUpdate.holded_api_key;
     }
+    if (typeof normalizedUpdate.stripe_account_id === 'string' && normalizedUpdate.stripe_account_id.includes('••••')) {
+      delete normalizedUpdate.stripe_account_id;
+    }
 
     // Sincronizar tipo_empresa cuando se actualizan roles y no se especifica tipo_empresa explícitamente
     if (

@@ -296,7 +296,7 @@ export const ONBOARDING_TOURS: Record<CompanyRole, OnboardingTourStep[]> = {
       popover: {
         title: 'Facturación y Cobros de Transporte',
         description:
-          'Valora tus servicios con tarifas, esperas y peajes, emite facturas individuales o recapitulativas mensuales revisadas y registra cobros parciales o devoluciones.',
+          'Valora tus servicios con tarifas, esperas y peajes, emite facturas individuales o recapitulativas mensuales revisadas, genera enlaces de pago en Modo Prueba sin custodia de fondos y concilia cobros o devoluciones.',
         side: 'bottom',
         align: 'start',
       },
